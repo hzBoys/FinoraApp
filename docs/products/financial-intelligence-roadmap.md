@@ -10,7 +10,7 @@ Dokumen ini bukan perintah untuk mengimplementasikan seluruh fitur sekaligus.
 
 Implementasi harus dilakukan **bertahap berdasarkan prioritas, dependency, dan kesiapan data**.
 
-Untuk sprint saat ini (v1.1.0), fokus hanya pada:
+Untuk pengembangan setelah versi v1.1.0, fokus implementasi dilakukan secara bertahap berdasarkan prioritas berikut:
 
 - **P0 — Foundation**
 - **P1 — Core User Value**
