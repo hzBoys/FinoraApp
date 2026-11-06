@@ -1,6 +1,8 @@
 import React, { useState } from 'react';
 import {
+  ActivityIndicator,
   Alert,
+  Keyboard,
   KeyboardAvoidingView,
   Platform,
   ScrollView,
@@ -31,37 +33,57 @@ export const RegisterScreen: React.FC<RegisterScreenProps> = ({ onGoToLogin }) =
   const [confirmPassword, setConfirmPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
+  const [loading, setLoading] = useState(false);
 
   const handleRegister = async () => {
+    Keyboard.dismiss();
+
     if (!nama.trim()) {
-      setError('Nama lengkap wajib diisi.');
+      const msg = 'Nama lengkap wajib diisi.';
+      setError(msg);
+      Alert.alert('Pendaftaran Belum Berhasil', msg);
       return;
     }
     if (!username.trim()) {
-      setError('Username wajib diisi.');
+      const msg = 'Username wajib diisi.';
+      setError(msg);
+      Alert.alert('Pendaftaran Belum Berhasil', msg);
       return;
     }
     if (!email.trim() || !email.includes('@')) {
-      setError('Masukkan alamat email yang valid.');
+      const msg = 'Masukkan alamat email yang valid.';
+      setError(msg);
+      Alert.alert('Pendaftaran Belum Berhasil', msg);
       return;
     }
     if (password.length < 6) {
-      setError('Password minimal 6 karakter.');
+      const msg = 'Password minimal 6 karakter.';
+      setError(msg);
+      Alert.alert('Pendaftaran Belum Berhasil', msg);
       return;
     }
     if (password !== confirmPassword) {
-      setError('Konfirmasi password tidak cocok.');
+      const msg = 'Konfirmasi password tidak cocok.';
+      setError(msg);
+      Alert.alert('Pendaftaran Belum Berhasil', msg);
       return;
     }
 
-    const res = await register(nama, username, email, password);
-    if (!res.success) {
-      setError(res.message || 'Pendaftaran gagal.');
-    } else {
-      Alert.alert(
-        'Pendaftaran Berhasil',
-        `Selamat datang di Finora, ${nama.trim()}! Akun Anda aktif dan siap digunakan.`
-      );
+    setLoading(true);
+    try {
+      const res = await register(nama, username, email, password);
+      if (!res.success) {
+        const errorMsg = res.message || 'Pendaftaran gagal.';
+        setError(errorMsg);
+        Alert.alert('Pendaftaran Belum Berhasil', errorMsg);
+      } else {
+        Alert.alert(
+          'Pendaftaran Berhasil',
+          `Selamat datang di Finora, ${nama.trim()}! Akun Anda aktif dan siap digunakan.`
+        );
+      }
+    } finally {
+      setLoading(false);
     }
   };
 
@@ -73,6 +95,7 @@ export const RegisterScreen: React.FC<RegisterScreenProps> = ({ onGoToLogin }) =
       <ScrollView
         contentContainerStyle={styles.scroll}
         showsVerticalScrollIndicator={false}
+        keyboardShouldPersistTaps="handled"
       >
         {/* Header */}
         <View style={styles.brandHeader}>
@@ -158,11 +181,20 @@ export const RegisterScreen: React.FC<RegisterScreenProps> = ({ onGoToLogin }) =
           {error ? <Text style={styles.errorText}>{error}</Text> : null}
 
           <TouchableOpacity
-            style={[styles.registerBtn, { backgroundColor: colors.isDark ? '#2D6A4F' : colors.primary }]}
+            style={[
+              styles.registerBtn,
+              { backgroundColor: colors.isDark ? '#2D6A4F' : colors.primary },
+              loading && { opacity: 0.7 },
+            ]}
             onPress={handleRegister}
             activeOpacity={0.85}
+            disabled={loading}
           >
-            <Text style={styles.registerBtnText}>Daftar Sekarang</Text>
+            {loading ? (
+              <ActivityIndicator size="small" color="#FFFFFF" />
+            ) : (
+              <Text style={styles.registerBtnText}>Daftar Sekarang</Text>
+            )}
           </TouchableOpacity>
         </View>
 

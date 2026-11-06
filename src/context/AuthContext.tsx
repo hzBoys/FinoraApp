@@ -234,10 +234,29 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
       if (error) {
         console.warn('Supabase signUp error:', error.message);
-        if (error.message.toLowerCase().includes('already registered')) {
+        const errMsg = error.message.toLowerCase();
+        if (errMsg.includes('already registered')) {
           return {
             success: false,
             message: 'Email sudah terdaftar. Silakan masuk menggunakan akun Anda.',
+          };
+        }
+        if (
+          errMsg.includes('rate limit') ||
+          errMsg.includes('over_email_send_rate_limit') ||
+          (error as { code?: string }).code?.toLowerCase().includes('over_email_send_rate_limit') ||
+          error.status === 429
+        ) {
+          return {
+            success: false,
+            message:
+              'Batas pengiriman email pendaftaran terlampaui. Mohon tunggu beberapa saat atau hubungi administrator.',
+          };
+        }
+        if (errMsg.includes('password')) {
+          return {
+            success: false,
+            message: 'Kata sandi minimal 6 karakter.',
           };
         }
         return { success: false, message: error.message };
