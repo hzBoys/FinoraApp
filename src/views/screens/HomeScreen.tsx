@@ -4,10 +4,15 @@ import { useThemeContext } from '../../context/ThemeContext';
 import { LAYOUT } from '../../constants/theme';
 import { FONT } from '../../constants/typography';
 import { AccountType, Tx } from '../../models/types';
+import {
+  FinancialPositionResult,
+  SafeToSpendResult,
+} from '../../models/financialIntelligence';
 import { AdvisorCard } from '../components/cards/AdvisorCard';
 import { BalanceHeroCard } from '../components/cards/BalanceHeroCard';
 import { BudgetProgressCard } from '../components/cards/BudgetProgressCard';
 import { CashFlowCard } from '../components/cards/CashFlowCard';
+import { FinancialOverviewCard } from '../components/cards/FinancialOverviewCard';
 import { TransactionRowItem } from '../components/transactions/TransactionRowItem';
 import { getCurrentPeriodLabel } from '../../utils/date';
 
@@ -27,10 +32,17 @@ type HomeScreenProps = {
   isGeneratingAdvice?: boolean;
   onRefreshAdvisor?: () => void;
   recentTransactions: Tx[];
+  safeToSpend?: SafeToSpendResult;
+  financialPosition?: FinancialPositionResult;
+  unclassifiedCount?: number;
+  onPressWhySafeToSpend?: () => void;
+  onPressCompleteFinancialProfile?: (step?: 1 | 2 | 3) => void;
+  onPressClassifyTransactions?: () => void;
   onOpenAddModal: () => void;
   onScanReceipt: () => void;
   onOpenAutoPortfolio?: () => void;
   onDeleteTransaction?: (tx: Tx) => void;
+  onClassifyTransaction?: (tx: Tx) => void;
   bottomSafeInset?: number;
 };
 
@@ -50,10 +62,17 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   isGeneratingAdvice = false,
   onRefreshAdvisor,
   recentTransactions,
+  safeToSpend,
+  financialPosition,
+  unclassifiedCount,
+  onPressWhySafeToSpend,
+  onPressCompleteFinancialProfile,
+  onPressClassifyTransactions,
   onOpenAddModal,
   onScanReceipt,
   onOpenAutoPortfolio,
   onDeleteTransaction,
+  onClassifyTransaction,
   bottomSafeInset = LAYOUT.bottomSafeHeight,
 }) => {
   const { colors } = useThemeContext();
@@ -109,6 +128,18 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         </TouchableOpacity>
       </View>
 
+      {/* Financial Intelligence: Safe-to-Spend Overview */}
+      {safeToSpend && financialPosition && (
+        <FinancialOverviewCard
+          safeToSpend={safeToSpend}
+          financialPosition={financialPosition}
+          unclassifiedCount={unclassifiedCount ?? 0}
+          onPressWhy={onPressWhySafeToSpend ?? (() => {})}
+          onPressCompleteProfile={onPressCompleteFinancialProfile}
+          onPressClassifyTransactions={onPressClassifyTransactions}
+        />
+      )}
+
       {/* Arus Kas Bulan Ini */}
       <Text style={[styles.sectionTitle, { color: colors.textSecondary }]}>
         Arus Kas{' '}
@@ -153,6 +184,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
               tx={tx}
               isLast={i === arr.length - 1}
               onDelete={onDeleteTransaction}
+              onClassify={onClassifyTransaction}
             />
           ))
         )}

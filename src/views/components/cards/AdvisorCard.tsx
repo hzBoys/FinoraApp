@@ -27,8 +27,8 @@ export const AdvisorCard: React.FC<AdvisorCardProps> = ({
   const resolvedNote =
     note ??
     (isAiGenerated
-      ? 'Rekomendasi personal Gemini AI berbasis rasio 60/20/20 Finora'
-      : 'Rekomendasi otomatis berbasis rasio 60/20/20 Finora');
+      ? 'Rekomendasi personal Gemini AI berbasis analisis pengeluaran & anggaran'
+      : 'Rekomendasi otomatis berbasis analisis pengeluaran & anggaran');
 
   return (
     <View style={[styles.advisorCard, { backgroundColor: colors.card, borderColor: colors.border }]}>

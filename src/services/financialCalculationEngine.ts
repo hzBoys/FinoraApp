@@ -11,8 +11,15 @@
  * - All inputs typed — no implicit fallbacks
  */
 
-import { Account, Budget, Tx } from '../models/types';
-import { FinancialProfile, FinancialMetrics } from '../models/financialIntelligence';
+import { Account, Budget, Tx, FinancialRole } from '../models/types';
+import {
+  FinancialProfile,
+  FinancialMetrics,
+  SafeToSpendResult,
+  SafeToSpendBreakdown,
+  FinancialPositionResult,
+  MonthlyRoleBreakdown,
+} from '../models/financialIntelligence';
 import { getPeriodKeyFromDate } from '../utils/date';
 
 // ─── Primitive Helpers (exported for unit testing) ────────────────────────────
@@ -105,10 +112,11 @@ export function calcNetWorth(accounts: Account[]): null {
 export function calcNetCashFlow(
   monthlyIncome: number | null,
   observedSpending: number,
-  monthlyDebtPayments: number
+  monthlyDebtPayments: number | null
 ): number | null {
   if (monthlyIncome === null) return null;
-  return monthlyIncome - observedSpending - monthlyDebtPayments;
+  const debt = monthlyDebtPayments ?? 0;
+  return monthlyIncome - observedSpending - debt;
 }
 
 /**
@@ -119,10 +127,11 @@ export function calcNetCashFlow(
 export function calcSavingsCapacity(
   monthlyIncome: number | null,
   monthlyEssentialExpenses: number | null,
-  monthlyDebtPayments: number
+  monthlyDebtPayments: number | null
 ): number | null {
   if (monthlyIncome === null || monthlyEssentialExpenses === null) return null;
-  return Math.max(0, monthlyIncome - monthlyEssentialExpenses - monthlyDebtPayments);
+  const debt = monthlyDebtPayments ?? 0;
+  return Math.max(0, monthlyIncome - monthlyEssentialExpenses - debt);
 }
 
 /**
@@ -134,10 +143,11 @@ export function calcSavingsCapacity(
 export function calcSavingsRate(
   monthlyIncome: number | null,
   observedSpending: number,
-  monthlyDebtPayments: number
+  monthlyDebtPayments: number | null
 ): number | null {
   if (monthlyIncome === null || monthlyIncome === 0) return null;
-  const actualSavings = monthlyIncome - observedSpending - monthlyDebtPayments;
+  const debt = monthlyDebtPayments ?? 0;
+  const actualSavings = monthlyIncome - observedSpending - debt;
   return safePercent(actualSavings, monthlyIncome);
 }
 
@@ -160,9 +170,10 @@ export function calcExpenseToIncomeRatio(
  * Methodology Pending Validation.
  */
 export function calcDebtToIncomeRatio(
-  monthlyDebtPayments: number,
+  monthlyDebtPayments: number | null,
   monthlyIncome: number | null
 ): number | null {
+  if (monthlyDebtPayments === null) return null;
   return safePercent(monthlyDebtPayments, monthlyIncome);
 }
 
@@ -200,13 +211,15 @@ export function calcBudgetUtilization(
 export function calcUnallocatedCash(
   availableLiquidity: number,
   monthlyEssentialExpenses: number | null,
-  monthlyDebtPayments: number,
-  goalMonthlyAllocation: number
+  monthlyDebtPayments: number | null,
+  goalMonthlyAllocation: number | null
 ): number | null {
   if (monthlyEssentialExpenses === null) return null;
+  const debt = monthlyDebtPayments ?? 0;
+  const goal = goalMonthlyAllocation ?? 0;
   return Math.max(
     0,
-    availableLiquidity - monthlyEssentialExpenses - monthlyDebtPayments - goalMonthlyAllocation
+    availableLiquidity - monthlyEssentialExpenses - debt - goal
   );
 }
 
@@ -258,3 +271,439 @@ export function computeFinancialMetrics(params: {
     observedMonthlySpending,
   };
 }
+
+// ─── P1 Financial Roles & Safe-to-Spend Engine ───────────────────────────────
+
+export type ResolvedRoleInfo = {
+  role: FinancialRole;
+  source: 'override' | 'category' | 'income_fallback' | 'unknown_fallback';
+  isDirectionConflict: boolean;
+  conflictDetail?: string;
+};
+
+const SYSTEM_CATEGORY_DEFAULT_ROLES: Record<string, FinancialRole> = {
+  pemasukan: 'income',
+  transfer: 'transfer',
+  makan: 'essential',
+  transportasi: 'essential',
+  belanja: 'flexible',
+  hiburan: 'flexible',
+  tagihan: 'unknown',
+};
+
+const OUTGOING_ROLES: readonly FinancialRole[] = [
+  'essential',
+  'flexible',
+  'debt',
+  'safety_contribution',
+  'goal_contribution',
+];
+
+/**
+ * Pure role resolver.
+ * Precedence: tx.financial_role_override > categoryDefaultRole (if not unknown) > (tx.income ? 'income' : 'unknown')
+ * Conflict rules: transfer excluded; outgoing income -> unknown outgoing; incoming outgoing-roles -> unknown incoming.
+ */
+export function resolveEffectiveRole(
+  tx: Tx,
+  categoryDefaultRole?: FinancialRole
+): ResolvedRoleInfo {
+  let candidate: FinancialRole;
+  let source: ResolvedRoleInfo['source'];
+
+  if (tx.financial_role_override !== undefined && tx.financial_role_override !== null) {
+    candidate = tx.financial_role_override;
+    source = 'override';
+  } else if (categoryDefaultRole !== undefined && categoryDefaultRole !== 'unknown') {
+    candidate = categoryDefaultRole;
+    source = 'category';
+  } else if (tx.cat && SYSTEM_CATEGORY_DEFAULT_ROLES[tx.cat.trim().toLowerCase()] !== undefined) {
+    candidate = SYSTEM_CATEGORY_DEFAULT_ROLES[tx.cat.trim().toLowerCase()];
+    source = 'category';
+  } else if (tx.income) {
+    candidate = 'income';
+    source = 'income_fallback';
+  } else {
+    candidate = 'unknown';
+    source = 'unknown_fallback';
+  }
+
+  // Conflict rules
+  if (candidate === 'transfer') {
+    return { role: 'transfer', source, isDirectionConflict: false };
+  }
+
+  if (!tx.income && candidate === 'income') {
+    return {
+      role: 'unknown',
+      source,
+      isDirectionConflict: true,
+      conflictDetail: 'Pengeluaran tidak dapat memiliki peran pemasukan',
+    };
+  }
+
+  if (tx.income && OUTGOING_ROLES.includes(candidate)) {
+    return {
+      role: 'unknown',
+      source,
+      isDirectionConflict: true,
+      conflictDetail: 'Pemasukan tidak dapat memiliki peran pengeluaran',
+    };
+  }
+
+  return { role: candidate, source, isDirectionConflict: false };
+}
+
+/** Alias for backward compatibility / plan spec */
+export const resolveTransactionRole = (params: {
+  income: boolean;
+  cat?: string;
+  category_financial_role?: FinancialRole;
+  financial_role_override?: FinancialRole | null;
+}): ResolvedRoleInfo => {
+  const dummyTx: Tx = {
+    id: 'temp',
+    name: '',
+    date: '',
+    cat: params.cat || '',
+    amount: 0,
+    income: params.income,
+    financial_role_override: params.financial_role_override,
+    category_financial_role: params.category_financial_role,
+  };
+  return resolveEffectiveRole(dummyTx, params.category_financial_role);
+};
+
+/**
+ * Pure month-to-date role aggregator.
+ * Computes E_paid, D_paid, F_paid, S_paid, G_paid, I_observed, U_out (count + total), U_in.
+ */
+export function aggregateMonthToDateRoles(
+  transactions: Tx[],
+  periodKey: string
+): MonthlyRoleBreakdown {
+  let incomeObserved = 0;
+  let essentialPaid = 0;
+  let flexiblePaid = 0;
+  let debtPaid = 0;
+  let safetyPaid = 0;
+  let goalPaid = 0;
+  let transferPaid = 0;
+  let unknownSpending = 0;
+  let unknownSpendingCount = 0;
+  let unknownInflow = 0;
+  let unknownInflowCount = 0;
+  let directionConflictCount = 0;
+
+  for (const tx of transactions) {
+    if (getPeriodKeyFromDate(tx.date) !== periodKey) {
+      continue;
+    }
+
+    const resolved = resolveEffectiveRole(tx, tx.category_financial_role);
+    if (resolved.isDirectionConflict) {
+      directionConflictCount++;
+    }
+
+    switch (resolved.role) {
+      case 'transfer':
+        transferPaid += tx.amount;
+        break;
+      case 'income':
+        incomeObserved += tx.amount;
+        break;
+      case 'essential':
+        essentialPaid += tx.amount;
+        break;
+      case 'flexible':
+        flexiblePaid += tx.amount;
+        break;
+      case 'debt':
+        debtPaid += tx.amount;
+        break;
+      case 'safety_contribution':
+        safetyPaid += tx.amount;
+        break;
+      case 'goal_contribution':
+        goalPaid += tx.amount;
+        break;
+      case 'unknown':
+      default:
+        if (tx.income) {
+          unknownInflow += tx.amount;
+          unknownInflowCount++;
+        } else {
+          unknownSpending += tx.amount;
+          unknownSpendingCount++;
+        }
+        break;
+    }
+  }
+
+  return {
+    periodKey,
+    incomeObserved,
+    essentialPaid,
+    flexiblePaid,
+    debtPaid,
+    safetyPaid,
+    goalPaid,
+    transferPaid,
+    unknownSpending,
+    unknownSpendingCount,
+    unknownInflow,
+    unknownInflowCount,
+    directionConflictCount,
+  };
+}
+
+/** Alias for plan spec */
+export const calcMonthlyRoleBreakdown = aggregateMonthToDateRoles;
+
+/**
+ * Pure Safe-to-Spend evaluator.
+ * Status: incomplete_profile if profile missing/incomplete.
+ * Status: methodology_pending if income_stability === 'fluktuatif'.
+ * Status: classification_required if mtdRoles.unknownSpendingCount > 0.
+ * Status: ready:
+ *   Raw = I - F_paid - max(E, E_paid) - max(D, D_paid) - max(S, S_paid) - max(G, G_paid)
+ *   Display = max(0, Raw)
+ *   Shortfall = max(0, -Raw)
+ */
+export function computeSafeToSpend(
+  profile: FinancialProfile | null,
+  mtdRoles: MonthlyRoleBreakdown
+): SafeToSpendResult {
+  const missingProfileFields: (keyof FinancialProfile)[] = [];
+
+  if (!profile || profile.monthly_income === null || profile.monthly_income <= 0) {
+    missingProfileFields.push('monthly_income');
+  }
+  if (!profile || profile.monthly_essential_expenses === null || profile.monthly_essential_expenses <= 0) {
+    missingProfileFields.push('monthly_essential_expenses');
+  }
+  if (!profile || profile.monthly_debt_payments === null) {
+    missingProfileFields.push('monthly_debt_payments');
+  }
+  if (!profile || profile.monthly_safety_allocation === null) {
+    missingProfileFields.push('monthly_safety_allocation');
+  }
+  if (
+    !profile ||
+    profile.goal_state === 'unanswered' ||
+    (profile.goal_state === 'active' && profile.goal_monthly_allocation === null)
+  ) {
+    missingProfileFields.push('goal_state');
+  }
+
+  if (missingProfileFields.length > 0) {
+    return {
+      readiness: 'incomplete_profile',
+      status: 'incomplete_profile',
+      amount: null,
+      shortfall: 0,
+      rawAmount: null,
+      breakdown: null,
+      unclassifiedCount: mtdRoles.unknownSpendingCount,
+      missingProfileFields,
+      reasonText: 'Lengkapi profil keuangan untuk mengaktifkan batas aman belanja.',
+    };
+  }
+
+  // Profile is complete from here on
+  const validProfile = profile!;
+
+  if (validProfile.income_stability === 'fluktuatif') {
+    return {
+      readiness: 'methodology_pending',
+      status: 'methodology_pending',
+      amount: null,
+      shortfall: 0,
+      rawAmount: null,
+      breakdown: null,
+      unclassifiedCount: mtdRoles.unknownSpendingCount,
+      missingProfileFields: [],
+      reasonText: 'Metodologi batas aman untuk penghasilan fluktuatif sedang dalam pengembangan.',
+    };
+  }
+
+  if (mtdRoles.unknownSpendingCount > 0) {
+    return {
+      readiness: 'classification_required',
+      status: 'classification_required',
+      amount: null,
+      shortfall: 0,
+      rawAmount: null,
+      breakdown: null,
+      unclassifiedCount: mtdRoles.unknownSpendingCount,
+      missingProfileFields: [],
+      reasonText: `Terdapat ${mtdRoles.unknownSpendingCount} transaksi belanja yang belum diklasifikasikan perannya.`,
+    };
+  }
+
+  // Ready state
+  const I = validProfile.monthly_income!;
+  const F_paid = mtdRoles.flexiblePaid;
+  const E = validProfile.monthly_essential_expenses!;
+  const E_paid = mtdRoles.essentialPaid;
+  const D = validProfile.monthly_debt_payments ?? 0;
+  const D_paid = mtdRoles.debtPaid;
+  const S = validProfile.monthly_safety_allocation ?? 0;
+  const S_paid = mtdRoles.safetyPaid;
+  const G = validProfile.goal_state === 'active' ? (validProfile.goal_monthly_allocation ?? 0) : 0;
+  const G_paid = mtdRoles.goalPaid;
+
+  const essentialProtected = Math.max(E, E_paid);
+  const debtProtected = Math.max(D, D_paid);
+  const safetyProtected = Math.max(S, S_paid);
+  const goalProtected = Math.max(G, G_paid);
+
+  const rawSafeToSpend = I - F_paid - essentialProtected - debtProtected - safetyProtected - goalProtected;
+  const displaySafeToSpend = Math.max(0, rawSafeToSpend);
+  const shortfall = Math.max(0, -rawSafeToSpend);
+
+  const breakdown: SafeToSpendBreakdown = {
+    income: I,
+    flexiblePaid: F_paid,
+    essentialPaid: E_paid,
+    debtPaid: D_paid,
+    safetyPaid: S_paid,
+    goalPaid: G_paid,
+    essentialPlanned: E,
+    debtPlanned: D,
+    safetyPlanned: S,
+    goalPlanned: G,
+    essentialProtected,
+    debtProtected,
+    safetyProtected,
+    goalProtected,
+    rawSafeToSpend,
+    displaySafeToSpend,
+    shortfall,
+  };
+
+  return {
+    readiness: 'ready',
+    status: 'ready',
+    amount: displaySafeToSpend,
+    shortfall,
+    rawAmount: rawSafeToSpend,
+    breakdown,
+    unclassifiedCount: 0,
+    missingProfileFields: [],
+    reasonText: shortfall > 0 ? 'Pengeluaran melebihi batas aman bulan ini' : 'Batas aman belanja aktif',
+  };
+}
+
+/** Alias for plan spec */
+export const calcSafeToSpend = computeSafeToSpend;
+
+/**
+ * Pure Financial Position factual evaluator.
+ * Status: partial if U_out.count > 0.
+ * Status: recorded_cash_flow_surplus, deficit, balanced, incomplete.
+ */
+export function computeFinancialPosition(
+  mtdRoles: MonthlyRoleBreakdown,
+  sourceStatus?: { hasTransactions?: boolean; hasProfileIncome?: boolean } | boolean
+): FinancialPositionResult {
+  const hasTransactions =
+    typeof sourceStatus === 'boolean'
+      ? sourceStatus
+      : (sourceStatus?.hasTransactions ??
+        (mtdRoles.incomeObserved > 0 ||
+          mtdRoles.essentialPaid +
+            mtdRoles.flexiblePaid +
+            mtdRoles.debtPaid +
+            mtdRoles.safetyPaid +
+            mtdRoles.goalPaid +
+            mtdRoles.unknownSpending >
+            0));
+
+  if (!hasTransactions) {
+    return {
+      status: 'incomplete',
+      label: 'Belum Ada Transaksi',
+      factualStatement: 'Belum ada catatan mutasi transaksi pada periode ini.',
+      observedInflow: mtdRoles.incomeObserved,
+      observedOutflow: 0,
+      netCashFlow: null,
+      unclassifiedSpendingCount: mtdRoles.unknownSpendingCount,
+    };
+  }
+
+  if (mtdRoles.unknownSpendingCount > 0) {
+    const totalOutflow =
+      mtdRoles.essentialPaid +
+      mtdRoles.flexiblePaid +
+      mtdRoles.debtPaid +
+      mtdRoles.safetyPaid +
+      mtdRoles.goalPaid +
+      mtdRoles.unknownSpending;
+
+    return {
+      status: 'partial',
+      label: 'Data Arus Kas Parsial',
+      factualStatement: `Terdapat ${mtdRoles.unknownSpendingCount} transaksi belanja belum terklasifikasi; arus kas belum dapat dipastikan secara final.`,
+      observedInflow: mtdRoles.incomeObserved,
+      observedOutflow: totalOutflow,
+      netCashFlow: null,
+      unclassifiedSpendingCount: mtdRoles.unknownSpendingCount,
+    };
+  }
+
+  const observedInflow = mtdRoles.incomeObserved;
+  const observedOutflow =
+    mtdRoles.essentialPaid +
+    mtdRoles.flexiblePaid +
+    mtdRoles.debtPaid +
+    mtdRoles.safetyPaid +
+    mtdRoles.goalPaid;
+  const netCashFlow = observedInflow - observedOutflow;
+
+  if (netCashFlow > 0) {
+    return {
+      status: 'recorded_cash_flow_surplus',
+      label: 'Surplus Arus Kas',
+      factualStatement: `Pemasukan tercatat (Rp${observedInflow.toLocaleString('id-ID')}) melebihi pengeluaran (Rp${observedOutflow.toLocaleString('id-ID')}) sebesar Rp${netCashFlow.toLocaleString('id-ID')}.`,
+      observedInflow,
+      observedOutflow,
+      netCashFlow,
+      unclassifiedSpendingCount: 0,
+    };
+  }
+
+  if (netCashFlow < 0) {
+    return {
+      status: 'recorded_cash_flow_deficit',
+      label: 'Defisit Arus Kas',
+      factualStatement: `Pengeluaran tercatat (Rp${observedOutflow.toLocaleString('id-ID')}) melebihi pemasukan (Rp${observedInflow.toLocaleString('id-ID')}) sebesar Rp${Math.abs(netCashFlow).toLocaleString('id-ID')}.`,
+      observedInflow,
+      observedOutflow,
+      netCashFlow,
+      unclassifiedSpendingCount: 0,
+    };
+  }
+
+  return {
+    status: 'recorded_cash_flow_balanced',
+    label: 'Arus Kas Seimbang',
+    factualStatement: `Total pemasukan dan pengeluaran tercatat bernilai seimbang (Rp${observedInflow.toLocaleString('id-ID')}).`,
+    observedInflow,
+    observedOutflow,
+    netCashFlow: 0,
+    unclassifiedSpendingCount: 0,
+  };
+}
+
+/** Alias for plan spec */
+export const calcFinancialPosition = (
+  profile: FinancialProfile | null,
+  breakdown: MonthlyRoleBreakdown,
+  hasTransactions: boolean
+): FinancialPositionResult => {
+  return computeFinancialPosition(breakdown, {
+    hasTransactions,
+    hasProfileIncome: Boolean(profile?.monthly_income && profile.monthly_income > 0),
+  });
+};

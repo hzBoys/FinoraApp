@@ -1,5 +1,5 @@
 import { supabase } from '../supabase';
-import { Tx } from '../../models/types';
+import { FinancialRole, Tx } from '../../models/types';
 import { formatToDisplay, parseIsoOrDisplayDate } from '../../utils/date';
 
 const FALLBACK_CATEGORY_NAME_TO_ID: Record<string, number> = {
@@ -69,8 +69,10 @@ export const transactionService = {
           catatan,
           account_id,
           category_id,
+          financial_role_override,
           categories (
-            nama_kategori
+            nama_kategori,
+            financial_role
           )
         `)
         .eq('user_id', userId)
@@ -100,6 +102,8 @@ export const transactionService = {
           merchant: item.merchant ?? undefined,
           metode_bayar: item.metode_bayar ?? undefined,
           catatan: item.catatan ?? undefined,
+          financial_role_override: item.financial_role_override ?? null,
+          category_financial_role: catObj?.financial_role ?? 'unknown',
         };
       });
     } catch (err) {
@@ -126,6 +130,7 @@ export const transactionService = {
         p_merchant: tx.merchant || tx.name,
         p_metode_bayar: tx.metode_bayar || 'Bank',
         p_catatan: tx.catatan || null,
+        p_financial_role_override: tx.financial_role_override ?? null,
       });
 
       if (!error && data) {
@@ -157,6 +162,55 @@ export const transactionService = {
     };
   },
 
+  async updateTransactionAtomic(userId: string, tx: Tx): Promise<AtomicCreateTxResult> {
+    const parsedDate = parseIsoOrDisplayDate(tx.date);
+    const validAccountUuid =
+      tx.account_id && typeof tx.account_id === 'string' && tx.account_id.includes('-')
+        ? tx.account_id
+        : null;
+
+    try {
+      const { data, error } = await supabase.rpc('update_transaction_atomic', {
+        p_transaction_id: tx.id,
+        p_nama: tx.name,
+        p_nominal: tx.amount,
+        p_jenis: tx.income ? 'masuk' : 'keluar',
+        p_tanggal: parsedDate.isoDate,
+        p_category_name: tx.cat,
+        p_account_id: validAccountUuid,
+        p_merchant: tx.merchant || tx.name,
+        p_metode_bayar: tx.metode_bayar || 'Bank',
+        p_catatan: tx.catatan || null,
+        p_financial_role_override: tx.financial_role_override ?? null,
+      });
+
+      if (!error && data) {
+        return {
+          transactionId: String(data.transaction_id ?? tx.id),
+          accountId: data.new_account_id ?? validAccountUuid,
+          newBalance:
+            data.new_account_balance !== null && data.new_account_balance !== undefined
+              ? Number(data.new_account_balance)
+              : null,
+          usedAtomicRpc: true,
+        };
+      }
+
+      if (error) {
+        console.warn('transactionService.updateTransactionAtomic RPC warning:', error.message);
+      }
+    } catch (err) {
+      console.warn('transactionService.updateTransactionAtomic RPC exception:', err);
+    }
+
+    return {
+      transactionId: String(tx.id),
+      accountId: validAccountUuid,
+      newBalance: null,
+      usedAtomicRpc: false,
+    };
+  },
+
   async createTransaction(userId: string, tx: Tx): Promise<string | null> {
     try {
       const categoryId = await resolveCategoryId(tx.cat, tx.income);
@@ -171,6 +225,7 @@ export const transactionService = {
         category_id: categoryId,
         merchant: tx.merchant || tx.name,
         metode_bayar: tx.metode_bayar || 'Bank',
+        financial_role_override: tx.financial_role_override ?? null,
       };
 
       if (tx.catatan) {
@@ -227,6 +282,34 @@ export const transactionService = {
 
     const ok = await this.deleteTransaction(txId);
     return { deleted: ok, accountId: null, newBalance: null };
+  },
+
+  async updateRoleOverride(
+    txId: string | number,
+    role: FinancialRole
+  ): Promise<boolean> {
+    return this.updateTransactionBudgetRole(txId, role);
+  },
+
+  async updateTransactionBudgetRole(
+    txId: string | number,
+    role: FinancialRole
+  ): Promise<boolean> {
+    try {
+      const { error } = await supabase
+        .from('transactions')
+        .update({ financial_role_override: role })
+        .eq('id', txId);
+
+      if (error) {
+        console.warn('transactionService.updateTransactionBudgetRole warning:', error.message);
+        return false;
+      }
+      return true;
+    } catch (err) {
+      console.warn('transactionService.updateTransactionBudgetRole exception:', err);
+      return false;
+    }
   },
 
   async deleteTransaction(txId: string | number): Promise<boolean> {

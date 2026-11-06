@@ -28,6 +28,7 @@ import { useBudget } from './src/controllers/useBudget';
 import { useMagicReceipt } from './src/controllers/useMagicReceipt';
 import { useAutoPortfolioScan } from './src/controllers/useAutoPortfolioScan';
 import { useFinancialProfile } from './src/controllers/useFinancialProfile';
+import { useFinancialIntelligence } from './src/controllers/useFinancialIntelligence';
 import { accountService } from './src/services/db/accountService';
 import { resolveImagePayload, storageService } from './src/services/db/storageService';
 import {
@@ -46,6 +47,8 @@ import { ForgotPasswordModal } from './src/views/components/modals/ForgotPasswor
 import { SetBudgetModal } from './src/views/components/modals/SetBudgetModal';
 import { NotificationSettingsModal } from './src/views/components/modals/NotificationSettingsModal';
 import { FinancialProfileModal } from './src/views/components/modals/FinancialProfileModal';
+import { FinancialOverviewModal } from './src/views/components/modals/FinancialOverviewModal';
+import { ClassifyTransactionModal } from './src/views/components/modals/ClassifyTransactionModal';
 
 import { LoginScreen } from './src/views/screens/LoginScreen';
 import { RegisterScreen } from './src/views/screens/RegisterScreen';
@@ -71,6 +74,8 @@ function MainApp() {
   const [isSetBudgetOpen, setIsSetBudgetOpen] = useState(false);
   const [isNotifModalOpen, setIsNotifModalOpen] = useState(false);
   const [isFinancialProfileOpen, setIsFinancialProfileOpen] = useState(false);
+  const [isOverviewModalOpen, setIsOverviewModalOpen] = useState(false);
+  const [classifyingTx, setClassifyingTx] = useState<Tx | null>(null);
   const [notifPrefs, setNotifPrefs] = useState<NotificationPreferences>(
     DEFAULT_NOTIFICATION_PREFERENCES
   );
@@ -80,7 +85,10 @@ function MainApp() {
   const horizontalScrollRef = useRef<React.ElementRef<typeof ScrollView>>(null);
 
   useEffect(() => {
-    setActiveTab('home');
+    const timer = setTimeout(() => {
+      setActiveTab('home');
+    }, 0);
+    return () => clearTimeout(timer);
   }, [isLoggedIn, currentUser.id]);
 
   const handleSelectTab = (tabKey: TabKey) => {
@@ -139,6 +147,7 @@ function MainApp() {
     recentTransactions,
     addTransaction,
     removeTransaction,
+    updateTransactionRole,
   } = useTransactions(currentUser.id);
 
   const {
@@ -208,6 +217,15 @@ function MainApp() {
     setBudgetLimit,
     refreshAiAdvisor,
   } = useBudget(transactions, currentUser.id);
+
+  const financialIntelligence = useFinancialIntelligence({
+    userId: currentUser.id,
+    profile: financialProfile.profile,
+    transactions,
+    accounts,
+    budget,
+    isLoadingProfile: financialProfile.isLoading,
+  });
 
   // Avatar Picker
   const pickAvatar = async () => {
@@ -361,6 +379,16 @@ function MainApp() {
             isGeneratingAdvice={isGeneratingAdvice}
             onRefreshAdvisor={refreshAiAdvisor}
             recentTransactions={recentTransactions}
+            safeToSpend={financialIntelligence.safeToSpend}
+            financialPosition={financialIntelligence.financialPosition}
+            unclassifiedCount={financialIntelligence.unclassifiedCount}
+            onPressWhySafeToSpend={() => setIsOverviewModalOpen(true)}
+            onPressCompleteFinancialProfile={() => setIsFinancialProfileOpen(true)}
+            onPressClassifyTransactions={() => {
+              setActiveCat('Perlu Klasifikasi');
+              handleSelectTab('transactions');
+            }}
+            onClassifyTransaction={(targetTx) => setClassifyingTx(targetTx)}
             onOpenAddModal={() => setIsAddModalOpen(true)}
             onScanReceipt={() => magicReceipt.setIsOpen(true)}
             onOpenAutoPortfolio={() => autoPortfolio.openModal('scan')}
@@ -379,6 +407,7 @@ function MainApp() {
             totalIn={filteredIn}
             totalOut={filteredOut}
             onDeleteTransaction={handleTransactionDeleted}
+            onUpdateTransactionRole={updateTransactionRole}
             bottomSafeInset={insets.bottom}
           />
         </View>
@@ -521,6 +550,32 @@ function MainApp() {
           bottomSafeInset={insets.bottom}
         />
       )}
+
+      {/* 8. Modal Rincian Safe-to-Spend / Financial Overview */}
+      <FinancialOverviewModal
+        visible={isOverviewModalOpen}
+        onClose={() => setIsOverviewModalOpen(false)}
+        safeToSpend={financialIntelligence.safeToSpend}
+        financialPosition={financialIntelligence.financialPosition}
+        roleBreakdown={financialIntelligence.roleBreakdown}
+        totalBalance={totalBalance}
+        bottomSafeInset={insets.bottom}
+      />
+
+      {/* 9. Modal Klasifikasi Transaksi */}
+      <ClassifyTransactionModal
+        visible={!!classifyingTx}
+        transaction={classifyingTx}
+        onClose={() => setClassifyingTx(null)}
+        onSelectRole={async (tx, role) => {
+          if (await updateTransactionRole(tx.id, role)) {
+            setClassifyingTx(null);
+          } else {
+            Alert.alert('Klasifikasi Gagal Disimpan', 'Coba lagi beberapa saat lagi.');
+          }
+        }}
+        bottomSafeInset={insets.bottom}
+      />
 
       {/* Bottom Navigation Tab Bar */}
       <BottomTabBar

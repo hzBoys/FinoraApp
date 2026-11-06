@@ -18,10 +18,21 @@ export type Account = {
 
 export type CategoryType = 'kebutuhan' | 'gaya_hidup' | 'tabungan';
 
+export type FinancialRole =
+  | 'income'
+  | 'essential'
+  | 'debt'
+  | 'flexible'
+  | 'safety_contribution'
+  | 'goal_contribution'
+  | 'transfer'
+  | 'unknown';
+
 export type Category = {
   category_id: number | string;
   nama_kategori: string;
   tipe: CategoryType;
+  financial_role?: FinancialRole;
 };
 
 export type TransactionType = 'masuk' | 'keluar';
@@ -37,6 +48,9 @@ export type Tx = {
   merchant?: string;
   metode_bayar?: string;
   catatan?: string;
+  financial_role_override?: FinancialRole | null;
+  category_financial_role?: FinancialRole;
+  resolved_financial_role?: FinancialRole;
 };
 
 export type ScanResult = {

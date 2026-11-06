@@ -6,6 +6,10 @@
  * Account Profile = identity/preferences (nama, username, avatar, etc.)
  */
 
+import { FinancialRole } from './types';
+
+export { FinancialRole };
+
 // ─── Enums ────────────────────────────────────────────────────────────────────
 
 export type EmploymentStatus =
@@ -25,7 +29,9 @@ export type InvestmentExperience =
   | 'menengah'
   | 'berpengalaman';
 
-// ─── Financial Profile (P0.1) ─────────────────────────────────────────────────
+export type GoalState = 'unanswered' | 'no_goal' | 'active';
+
+// ─── Financial Profile (P0 / P1) ──────────────────────────────────────────────
 
 /**
  * Declared financial context. Stored in public.financial_profiles.
@@ -51,21 +57,29 @@ export type FinancialProfile = {
   monthly_essential_expenses: number | null;
   /**
    * Explicit monthly debt/cicilan payments (KPR, kendaraan, pinjaman).
+   * null = unanswered, 0 = explicit no debt.
    * MUST NOT be conflated with 'Tagihan' transaction category.
    */
-  monthly_debt_payments: number;
+  monthly_debt_payments: number | null;
   /**
    * Declared liquid emergency fund.
    * MUST NOT be derived from account saldo automatically.
    */
   emergency_fund: number | null;
   dependents: number;
+  /**
+   * Explicit monthly safety allocation.
+   * null = unanswered, 0 = explicit no allocation.
+   */
+  monthly_safety_allocation: number | null;
 
   // Step 3 — Goals (minimal; full goal system at P2)
+  goal_state: GoalState;
   primary_goal: string | null;
   goal_target_amount: number | null;
   goal_target_date: string | null;    // ISO date string
-  goal_monthly_allocation: number;
+  /** null = unanswered, 0 = explicit no allocation */
+  goal_monthly_allocation: number | null;
 
   // Extended — Risk & Investment (collected now, used at P6/P7)
   risk_tolerance: RiskTolerance | null;
@@ -91,11 +105,13 @@ export type FinancialProfileStep2 = Pick<
   | 'monthly_debt_payments'
   | 'emergency_fund'
   | 'dependents'
+  | 'monthly_safety_allocation'
 >;
 
-/** Subset for step 3 (goals — optional at P0) */
+/** Subset for step 3 (goals — optional at P0/P1) */
 export type FinancialProfileStep3 = Pick<
   FinancialProfile,
+  | 'goal_state'
   | 'primary_goal'
   | 'goal_target_amount'
   | 'goal_target_date'
@@ -262,25 +278,79 @@ export type FinancialHealth = {
   aiExplanationFailed?: boolean;
 };
 
-// ─── Safe-to-Spend (P1.1 — architecture ready) ───────────────────────────────
+// ─── Safe-to-Spend (P1 Core User Value) ───────────────────────────────────────
 
-/**
- * Safe-to-Spend = AvailableIncome - MandatoryObligations - SafetyAllocation - GoalAllocation
- *
- * SafetyAllocation methodology is Pending Validation.
- * Calculation components are separated so methodology can be plugged in later without rewrite.
- */
+export type SafeToSpendStatus =
+  | 'incomplete_profile'
+  | 'methodology_pending'
+  | 'classification_required'
+  | 'ready';
+
+export type SafeToSpendReadiness = SafeToSpendStatus;
+
 export type SafeToSpendBreakdown = {
-  availableIncome: number;
-  mandatoryObligations: number;    // monthly_essential_expenses + monthly_debt_payments
-  safetyAllocation: number;        // Methodology Pending Validation — placeholder 0 at P0
-  goalAllocation: number;          // goal_monthly_allocation from profile
+  income: number;                 // I
+  flexiblePaid: number;           // F_paid
+  essentialPaid: number;          // E_paid
+  debtPaid: number;               // D_paid
+  safetyPaid: number;             // S_paid
+  goalPaid: number;               // G_paid
+  essentialPlanned: number;       // E
+  debtPlanned: number;            // D
+  safetyPlanned: number;          // S
+  goalPlanned: number;            // G
+  essentialProtected: number;     // max(E, E_paid)
+  debtProtected: number;          // max(D, D_paid)
+  safetyProtected: number;        // max(S, S_paid)
+  goalProtected: number;          // max(G, G_paid)
+  rawSafeToSpend: number;         // Raw = I - F_paid - sum(protected)
+  displaySafeToSpend: number;     // max(0, Raw)
+  shortfall: number;              // max(0, -Raw)
 };
 
-export type SafeToSpend = {
-  amount: number;
-  breakdown: SafeToSpendBreakdown;
-  daysRemainingInMonth: number;
-  /** Estimated daily budget for remaining days */
-  dailyBudget: number;
-} | InsufficientData;
+export type SafeToSpendResult = {
+  readiness: SafeToSpendStatus;
+  status: SafeToSpendStatus;
+  amount: number | null;
+  shortfall: number;
+  rawAmount: number | null;
+  breakdown: SafeToSpendBreakdown | null;
+  unclassifiedCount: number;
+  missingProfileFields: (keyof FinancialProfile)[];
+  reasonText: string;
+};
+
+// ─── Financial Position (P1 Factual Cash Flow) ────────────────────────────────
+
+export type FinancialPositionStatus =
+  | 'recorded_cash_flow_surplus'
+  | 'recorded_cash_flow_deficit'
+  | 'recorded_cash_flow_balanced'
+  | 'partial'
+  | 'incomplete';
+
+export type FinancialPositionResult = {
+  status: FinancialPositionStatus;
+  label: string;
+  factualStatement: string;
+  observedInflow: number;
+  observedOutflow: number;
+  netCashFlow: number | null;
+  unclassifiedSpendingCount: number;
+};
+
+export type MonthlyRoleBreakdown = {
+  periodKey: string;
+  incomeObserved: number;
+  essentialPaid: number;
+  flexiblePaid: number;
+  debtPaid: number;
+  safetyPaid: number;
+  goalPaid: number;
+  transferPaid: number;
+  unknownSpending: number;
+  unknownSpendingCount: number;
+  unknownInflow: number;
+  unknownInflowCount: number;
+  directionConflictCount: number;
+};

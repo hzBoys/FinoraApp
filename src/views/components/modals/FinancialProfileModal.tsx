@@ -26,6 +26,7 @@ import {
   FinancialProfile,
   EmploymentStatus,
   IncomeStability,
+  GoalState,
 } from '../../../models/financialIntelligence';
 import { formatRupiahInput, parseRupiahInput } from '../../../utils/currency';
 
@@ -39,6 +40,8 @@ type FinancialProfileModalProps = {
   onClose: () => void;
   bottomSafeInset?: number;
 };
+
+type NumericInputMode = 'unanswered' | 'zero' | 'custom';
 
 const EMPLOYMENT_OPTIONS: { key: EmploymentStatus; label: string }[] = [
   { key: 'mahasiswa', label: 'Mahasiswa' },
@@ -94,9 +97,28 @@ export const FinancialProfileModal: React.FC<FinancialProfileModalProps> = ({
       ? formatRupiahInput(currentProfile.monthly_essential_expenses)
       : ''
   );
+  const [debtMode, setDebtMode] = useState<NumericInputMode>(
+    currentProfile?.monthly_debt_payments === null || currentProfile?.monthly_debt_payments === undefined
+      ? 'unanswered'
+      : currentProfile.monthly_debt_payments === 0
+      ? 'zero'
+      : 'custom'
+  );
   const [debtStr, setDebtStr] = useState(
-    currentProfile?.monthly_debt_payments
+    currentProfile?.monthly_debt_payments && currentProfile.monthly_debt_payments > 0
       ? formatRupiahInput(currentProfile.monthly_debt_payments)
+      : ''
+  );
+  const [safetyMode, setSafetyMode] = useState<NumericInputMode>(
+    currentProfile?.monthly_safety_allocation === null || currentProfile?.monthly_safety_allocation === undefined
+      ? 'unanswered'
+      : currentProfile.monthly_safety_allocation === 0
+      ? 'zero'
+      : 'custom'
+  );
+  const [safetyAllocStr, setSafetyAllocStr] = useState(
+    currentProfile?.monthly_safety_allocation && currentProfile.monthly_safety_allocation > 0
+      ? formatRupiahInput(currentProfile.monthly_safety_allocation)
       : ''
   );
   const [emergencyFundStr, setEmergencyFundStr] = useState(
@@ -104,6 +126,9 @@ export const FinancialProfileModal: React.FC<FinancialProfileModalProps> = ({
   );
   const [dependents, setDependents] = useState(currentProfile?.dependents ?? 0);
 
+  const [goalState, setGoalState] = useState<GoalState>(
+    currentProfile?.goal_state ?? 'unanswered'
+  );
   const [primaryGoal, setPrimaryGoal] = useState<string | null>(
     currentProfile?.primary_goal ?? null
   );
@@ -136,12 +161,37 @@ export const FinancialProfileModal: React.FC<FinancialProfileModalProps> = ({
       setError('Masukkan pengeluaran pokok bulanan yang valid.');
       return;
     }
-    const debt = parseRupiahInput(debtStr);
+
+    let debt: number | null = null;
+    if (debtMode === 'zero') {
+      debt = 0;
+    } else if (debtMode === 'custom') {
+      const parsedDebt = parseRupiahInput(debtStr);
+      if (parsedDebt <= 0) {
+        setError('Masukkan nominal cicilan yang valid atau pilih opsi Rp0.');
+        return;
+      }
+      debt = parsedDebt;
+    }
+
+    let safety: number | null = null;
+    if (safetyMode === 'zero') {
+      safety = 0;
+    } else if (safetyMode === 'custom') {
+      const parsedSafety = parseRupiahInput(safetyAllocStr);
+      if (parsedSafety <= 0) {
+        setError('Masukkan nominal alokasi dana darurat yang valid atau pilih Rp0.');
+        return;
+      }
+      safety = parsedSafety;
+    }
+
     const efund = parseRupiahInput(emergencyFundStr);
 
     await onSaveStep({
       monthly_essential_expenses: essential,
       monthly_debt_payments: debt,
+      monthly_safety_allocation: safety,
       emergency_fund: efund > 0 ? efund : null,
       dependents,
       profile_step_completed: 2,
@@ -151,9 +201,32 @@ export const FinancialProfileModal: React.FC<FinancialProfileModalProps> = ({
 
   const handleSaveStep3 = async () => {
     setError('');
-    const goalAlloc = parseRupiahInput(goalAllocStr);
+    let goalAlloc: number | null = null;
+    let targetGoal: string | null = null;
+
+    if (goalState === 'active') {
+      if (!primaryGoal) {
+        setError('Pilih target keuangan utama.');
+        return;
+      }
+      const parsedAlloc = parseRupiahInput(goalAllocStr);
+      if (parsedAlloc <= 0) {
+        setError('Masukkan alokasi bulanan untuk target aktif.');
+        return;
+      }
+      goalAlloc = parsedAlloc;
+      targetGoal = primaryGoal;
+    } else if (goalState === 'no_goal') {
+      goalAlloc = 0;
+      targetGoal = null;
+    } else {
+      goalAlloc = null;
+      targetGoal = null;
+    }
+
     await onSaveStep({
-      primary_goal: primaryGoal,
+      goal_state: goalState,
+      primary_goal: targetGoal,
       goal_monthly_allocation: goalAlloc,
       profile_step_completed: 3,
     });
@@ -211,25 +284,26 @@ export const FinancialProfileModal: React.FC<FinancialProfileModalProps> = ({
 
           {/* Step Indicator */}
           <View style={styles.stepRow}>
-            {[1, 2, 3].map((s) => (
-              <TouchableOpacity
-                key={s}
-                style={[
-                  styles.stepDot,
-                  {
-                    backgroundColor:
-                      activeStep === s
-                        ? colors.secondary
-                        : (currentProfile?.profile_step_completed ?? 0) >= s
+            {[1, 2, 3].map((s) => {
+              const isCompletedOrCurrent =
+                s <= activeStep || (currentProfile?.profile_step_completed ?? 0) >= s;
+              return (
+                <TouchableOpacity
+                  key={s}
+                  style={[
+                    styles.stepDot,
+                    {
+                      backgroundColor: isCompletedOrCurrent
                         ? colors.secondary
                         : colors.border,
-                    opacity: (currentProfile?.profile_step_completed ?? 0) >= s || activeStep === s ? 1 : 0.4,
-                  },
-                ]}
-                onPress={() => setActiveStep(s as 1 | 2 | 3)}
-                disabled={(currentProfile?.profile_step_completed ?? 0) < s - 1}
-              />
-            ))}
+                      opacity: isCompletedOrCurrent ? 1 : 0.4,
+                    },
+                  ]}
+                  onPress={() => setActiveStep(s as 1 | 2 | 3)}
+                  disabled={(currentProfile?.profile_step_completed ?? 0) < s - 1}
+                />
+              );
+            })}
           </View>
 
           <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.body}>
@@ -262,7 +336,7 @@ export const FinancialProfileModal: React.FC<FinancialProfileModalProps> = ({
                   Pendapatan Bulanan (Rp) *
                 </Text>
                 <Text style={[styles.hint, { color: colors.textMuted }]}>
-                  Pendapatan rutin yang kamu terima tiap bulan (gaji, honor, dsb.)
+                  Perkiraan pendapatan yang kamu terima dalam satu bulan.
                 </Text>
                 <View style={[styles.rupiahWrap, { backgroundColor: isDark ? '#242426' : colors.surface, borderColor: colors.border }]}>
                   <Text style={[styles.rupiahPrefix, { color: colors.textSecondary }]}>Rp</Text>
@@ -329,22 +403,86 @@ export const FinancialProfileModal: React.FC<FinancialProfileModalProps> = ({
                 </View>
 
                 <Text style={[styles.label, { color: colors.textSecondary }]}>
-                  Cicilan & Kewajiban Tetap Bulanan (Rp)
+                  Cicilan & Kewajiban Tetap Bulanan
                 </Text>
                 <Text style={[styles.hint, { color: colors.textMuted }]}>
-                  Total cicilan KPR, kendaraan, pinjaman, dsb. Isi 0 jika tidak ada.
+                  KPR, kendaraan, pinjaman, dsb. Pilih opsi yang paling sesuai:
                 </Text>
-                <View style={[styles.rupiahWrap, { backgroundColor: isDark ? '#242426' : colors.surface, borderColor: colors.border }]}>
-                  <Text style={[styles.rupiahPrefix, { color: colors.textSecondary }]}>Rp</Text>
-                  <TextInput
-                    style={[styles.rupiahInput, { color: colors.textPrimary }]}
-                    keyboardType="number-pad"
-                    placeholder="0"
-                    placeholderTextColor={colors.textMuted}
-                    value={debtStr}
-                    onChangeText={(t) => setDebtStr(formatRupiahInput(t))}
-                  />
+                <View style={styles.chipGrid}>
+                  <TouchableOpacity
+                    style={[styles.chip, chipStyle(debtMode === 'zero')]}
+                    onPress={() => setDebtMode('zero')}
+                    activeOpacity={0.75}
+                  >
+                    <Text style={[styles.chipText, { color: debtMode === 'zero' ? '#FFFFFF' : colors.textSecondary }]}>
+                      Tidak ada cicilan (Rp0)
+                    </Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    style={[styles.chip, chipStyle(debtMode === 'custom')]}
+                    onPress={() => setDebtMode('custom')}
+                    activeOpacity={0.75}
+                  >
+                    <Text style={[styles.chipText, { color: debtMode === 'custom' ? '#FFFFFF' : colors.textSecondary }]}>
+                      Ada cicilan bulanan
+                    </Text>
+                  </TouchableOpacity>
                 </View>
+
+                {debtMode === 'custom' && (
+                  <View style={[styles.rupiahWrap, { marginTop: 8, backgroundColor: isDark ? '#242426' : colors.surface, borderColor: colors.border }]}>
+                    <Text style={[styles.rupiahPrefix, { color: colors.textSecondary }]}>Rp</Text>
+                    <TextInput
+                      style={[styles.rupiahInput, { color: colors.textPrimary }]}
+                      keyboardType="number-pad"
+                      placeholder="0"
+                      placeholderTextColor={colors.textMuted}
+                      value={debtStr}
+                      onChangeText={(t) => setDebtStr(formatRupiahInput(t))}
+                    />
+                  </View>
+                )}
+
+                <Text style={[styles.label, { color: colors.textSecondary }]}>
+                  Alokasi Bulanan Dana Darurat
+                </Text>
+                <Text style={[styles.hint, { color: colors.textMuted }]}>
+                  Komitmen menabung rutin tiap bulan untuk mengisi dana darurat.
+                </Text>
+                <View style={styles.chipGrid}>
+                  <TouchableOpacity
+                    style={[styles.chip, chipStyle(safetyMode === 'zero')]}
+                    onPress={() => setSafetyMode('zero')}
+                    activeOpacity={0.75}
+                  >
+                    <Text style={[styles.chipText, { color: safetyMode === 'zero' ? '#FFFFFF' : colors.textSecondary }]}>
+                      Rp0 / Tidak ada alokasi
+                    </Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    style={[styles.chip, chipStyle(safetyMode === 'custom')]}
+                    onPress={() => setSafetyMode('custom')}
+                    activeOpacity={0.75}
+                  >
+                    <Text style={[styles.chipText, { color: safetyMode === 'custom' ? '#FFFFFF' : colors.textSecondary }]}>
+                      Ada alokasi rutin
+                    </Text>
+                  </TouchableOpacity>
+                </View>
+
+                {safetyMode === 'custom' && (
+                  <View style={[styles.rupiahWrap, { marginTop: 8, backgroundColor: isDark ? '#242426' : colors.surface, borderColor: colors.border }]}>
+                    <Text style={[styles.rupiahPrefix, { color: colors.textSecondary }]}>Rp</Text>
+                    <TextInput
+                      style={[styles.rupiahInput, { color: colors.textPrimary }]}
+                      keyboardType="number-pad"
+                      placeholder="0"
+                      placeholderTextColor={colors.textMuted}
+                      value={safetyAllocStr}
+                      onChangeText={(t) => setSafetyAllocStr(formatRupiahInput(t))}
+                    />
+                  </View>
+                )}
 
                 <Text style={[styles.label, { color: colors.textSecondary }]}>
                   Dana Darurat Saat Ini (Rp)
@@ -389,28 +527,55 @@ export const FinancialProfileModal: React.FC<FinancialProfileModalProps> = ({
             {activeStep === 3 && (
               <>
                 <Text style={[styles.label, { color: colors.textSecondary }]}>
-                  Target Keuangan Utama (opsional)
+                  Status Target Keuangan Bulanan
+                </Text>
+                <Text style={[styles.hint, { color: colors.textMuted }]}>
+                  Pilih status komitmen target keuangan bulanan kamu saat ini:
                 </Text>
                 <View style={styles.chipGrid}>
-                  {GOAL_OPTIONS.map((g) => {
-                    const active = primaryGoal === g;
-                    return (
-                      <TouchableOpacity
-                        key={g}
-                        style={[styles.chip, chipStyle(active)]}
-                        onPress={() => setPrimaryGoal(active ? null : g)}
-                        activeOpacity={0.75}
-                      >
-                        <Text style={[styles.chipText, { color: active ? '#FFFFFF' : colors.textSecondary }]}>
-                          {g}
-                        </Text>
-                      </TouchableOpacity>
-                    );
-                  })}
+                  <TouchableOpacity
+                    style={[styles.chip, chipStyle(goalState === 'active')]}
+                    onPress={() => setGoalState('active')}
+                    activeOpacity={0.75}
+                  >
+                    <Text style={[styles.chipText, { color: goalState === 'active' ? '#FFFFFF' : colors.textSecondary }]}>
+                      Ada target keuangan
+                    </Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    style={[styles.chip, chipStyle(goalState === 'no_goal')]}
+                    onPress={() => setGoalState('no_goal')}
+                    activeOpacity={0.75}
+                  >
+                    <Text style={[styles.chipText, { color: goalState === 'no_goal' ? '#FFFFFF' : colors.textSecondary }]}>
+                      Belum punya target
+                    </Text>
+                  </TouchableOpacity>
                 </View>
 
-                {primaryGoal && (
+                {goalState === 'active' && (
                   <>
+                    <Text style={[styles.label, { color: colors.textSecondary }]}>
+                      Kategori Target Utama
+                    </Text>
+                    <View style={styles.chipGrid}>
+                      {GOAL_OPTIONS.map((g) => {
+                        const active = primaryGoal === g;
+                        return (
+                          <TouchableOpacity
+                            key={g}
+                            style={[styles.chip, chipStyle(active)]}
+                            onPress={() => setPrimaryGoal(active ? null : g)}
+                            activeOpacity={0.75}
+                          >
+                            <Text style={[styles.chipText, { color: active ? '#FFFFFF' : colors.textSecondary }]}>
+                              {g}
+                            </Text>
+                          </TouchableOpacity>
+                        );
+                      })}
+                    </View>
+
                     <Text style={[styles.label, { color: colors.textSecondary }]}>
                       Alokasi Bulanan untuk Target Ini (Rp)
                     </Text>

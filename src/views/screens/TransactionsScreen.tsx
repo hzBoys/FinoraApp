@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import {
+  Alert,
   ScrollView,
   StyleSheet,
   Text,
@@ -10,14 +11,25 @@ import {
 import { useThemeContext } from '../../context/ThemeContext';
 import { LAYOUT } from '../../constants/theme';
 import { FONT } from '../../constants/typography';
-import { Tx } from '../../models/types';
+import { FinancialRole, Tx } from '../../models/types';
 import { TransactionRowItem } from '../components/transactions/TransactionRowItem';
 import { CategoryIconBadge } from '../components/icons/CategoryIconBadge';
 import { DateRangeFilterModal, DateRangeValue } from '../components/modals/DateRangeFilterModal';
+import { ClassifyTransactionModal } from '../components/modals/ClassifyTransactionModal';
 import { parseIsoOrDisplayDate } from '../../utils/date';
 import { Ionicons } from '@expo/vector-icons';
 
-const FILTER_CATS = ['Semua', 'Pemasukan', 'Makan', 'Belanja', 'Hiburan', 'Transportasi', 'Tagihan', 'Transfer'];
+const FILTER_CATS = [
+  'Semua',
+  'Perlu Klasifikasi',
+  'Pemasukan',
+  'Makan',
+  'Belanja',
+  'Hiburan',
+  'Transportasi',
+  'Tagihan',
+  'Transfer',
+];
 
 type TransactionsScreenProps = {
   transactions: Tx[];
@@ -28,6 +40,7 @@ type TransactionsScreenProps = {
   totalIn: number;
   totalOut: number;
   onDeleteTransaction?: (tx: Tx) => void;
+  onUpdateTransactionRole?: (txId: string | number, role: FinancialRole) => Promise<boolean | void> | boolean | void;
   bottomSafeInset?: number;
 };
 
@@ -40,9 +53,12 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
   totalIn: _totalIn,
   totalOut: _totalOut,
   onDeleteTransaction,
+  onUpdateTransactionRole,
   bottomSafeInset = LAYOUT.bottomSafeHeight,
 }) => {
   const { colors } = useThemeContext();
+
+  const [classifyingTx, setClassifyingTx] = useState<Tx | null>(null);
 
   // Date Filter State
   const [isDateFilterModalOpen, setIsDateFilterModalOpen] = useState(false);
@@ -259,11 +275,27 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
                 tx={tx}
                 isLast={i === dateFilteredTransactions.length - 1}
                 onDelete={onDeleteTransaction}
+                onClassify={(targetTx) => setClassifyingTx(targetTx)}
               />
             ))}
           </View>
         )}
       </ScrollView>
+
+      {/* Classify Transaction Modal */}
+      <ClassifyTransactionModal
+        visible={!!classifyingTx}
+        transaction={classifyingTx}
+        onClose={() => setClassifyingTx(null)}
+        onSelectRole={async (tx, role) => {
+          if (!onUpdateTransactionRole || (await onUpdateTransactionRole(tx.id, role)) !== false) {
+            setClassifyingTx(null);
+          } else {
+            Alert.alert('Klasifikasi Gagal Disimpan', 'Coba lagi beberapa saat lagi.');
+          }
+        }}
+        bottomSafeInset={bottomSafeInset}
+      />
 
       {/* Date Range Modal */}
       <DateRangeFilterModal

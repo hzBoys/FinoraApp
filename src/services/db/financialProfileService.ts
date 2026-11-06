@@ -11,6 +11,7 @@ import {
   IncomeStability,
   RiskTolerance,
   InvestmentExperience,
+  GoalState,
 } from '../../models/financialIntelligence';
 
 // ─── DB row shape (snake_case from Supabase) ──────────────────────────────────
@@ -22,13 +23,15 @@ type FinancialProfileRow = {
   monthly_income: string | null;
   income_stability: string | null;
   monthly_essential_expenses: string | null;
-  monthly_debt_payments: string;
+  monthly_debt_payments: string | null;
   emergency_fund: string | null;
   dependents: number;
+  monthly_safety_allocation: string | null;
+  goal_state: string | null;
   primary_goal: string | null;
   goal_target_amount: string | null;
   goal_target_date: string | null;
-  goal_monthly_allocation: string;
+  goal_monthly_allocation: string | null;
   risk_tolerance: string | null;
   investment_experience: string | null;
   profile_step_completed: number;
@@ -41,22 +44,34 @@ function rowToProfile(row: FinancialProfileRow): FinancialProfile {
     id: row.id,
     user_id: row.user_id,
     employment_status: (row.employment_status as EmploymentStatus) ?? 'lainnya',
-    monthly_income: row.monthly_income !== null ? Number(row.monthly_income) : null,
+    monthly_income: row.monthly_income !== null && row.monthly_income !== undefined
+      ? Number(row.monthly_income)
+      : null,
     income_stability: row.income_stability !== null
       ? (row.income_stability as IncomeStability)
       : null,
-    monthly_essential_expenses: row.monthly_essential_expenses !== null
+    monthly_essential_expenses: row.monthly_essential_expenses !== null && row.monthly_essential_expenses !== undefined
       ? Number(row.monthly_essential_expenses)
       : null,
-    monthly_debt_payments: Number(row.monthly_debt_payments) || 0,
-    emergency_fund: row.emergency_fund !== null ? Number(row.emergency_fund) : null,
+    monthly_debt_payments: row.monthly_debt_payments !== null && row.monthly_debt_payments !== undefined
+      ? Number(row.monthly_debt_payments)
+      : null,
+    emergency_fund: row.emergency_fund !== null && row.emergency_fund !== undefined
+      ? Number(row.emergency_fund)
+      : null,
     dependents: row.dependents ?? 0,
+    monthly_safety_allocation: row.monthly_safety_allocation !== null && row.monthly_safety_allocation !== undefined
+      ? Number(row.monthly_safety_allocation)
+      : null,
+    goal_state: (row.goal_state as GoalState) ?? 'unanswered',
     primary_goal: row.primary_goal,
-    goal_target_amount: row.goal_target_amount !== null
+    goal_target_amount: row.goal_target_amount !== null && row.goal_target_amount !== undefined
       ? Number(row.goal_target_amount)
       : null,
     goal_target_date: row.goal_target_date,
-    goal_monthly_allocation: Number(row.goal_monthly_allocation) || 0,
+    goal_monthly_allocation: row.goal_monthly_allocation !== null && row.goal_monthly_allocation !== undefined
+      ? Number(row.goal_monthly_allocation)
+      : null,
     risk_tolerance: row.risk_tolerance !== null
       ? (row.risk_tolerance as RiskTolerance)
       : null,
@@ -129,6 +144,10 @@ export const financialProfileService = {
         payload.emergency_fund = updates.emergency_fund;
       if (updates.dependents !== undefined)
         payload.dependents = updates.dependents;
+      if (updates.monthly_safety_allocation !== undefined)
+        payload.monthly_safety_allocation = updates.monthly_safety_allocation;
+      if (updates.goal_state !== undefined)
+        payload.goal_state = updates.goal_state;
       if (updates.primary_goal !== undefined)
         payload.primary_goal = updates.primary_goal;
       if (updates.goal_target_amount !== undefined)
@@ -166,8 +185,8 @@ export const financialProfileService = {
   /**
    * Compute profile_step_completed from current profile state.
    * Step 1 complete: employment_status + monthly_income filled.
-   * Step 2 complete: monthly_essential_expenses + emergency_fund filled.
-   * Step 3 complete: primary_goal + goal_monthly_allocation filled.
+   * Step 2 complete: monthly_essential_expenses + emergency_fund filled + debt and safety answered.
+   * Step 3 complete: goal_state answered (if active: primary_goal + goal_monthly_allocation filled).
    */
   computeStepCompleted(profile: Partial<FinancialProfile>): 0 | 1 | 2 | 3 {
     const step1 =
@@ -179,12 +198,20 @@ export const financialProfileService = {
     const step2 =
       profile.monthly_essential_expenses != null &&
       profile.monthly_essential_expenses > 0 &&
-      profile.emergency_fund != null;
+      profile.emergency_fund != null &&
+      profile.monthly_debt_payments !== null &&
+      profile.monthly_debt_payments !== undefined &&
+      profile.monthly_safety_allocation !== null &&
+      profile.monthly_safety_allocation !== undefined;
     if (!step2) return 1;
 
     const step3 =
-      profile.primary_goal != null &&
-      profile.primary_goal.trim().length > 0;
+      profile.goal_state != null &&
+      profile.goal_state !== 'unanswered' &&
+      (profile.goal_state === 'no_goal' ||
+        (Boolean(profile.primary_goal && profile.primary_goal.trim().length > 0) &&
+          profile.goal_monthly_allocation !== null &&
+          profile.goal_monthly_allocation !== undefined));
     return step3 ? 3 : 2;
   },
 };

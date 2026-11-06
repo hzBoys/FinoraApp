@@ -24,10 +24,14 @@ export type UseFinancialProfileReturn = {
   reload: () => Promise<void>;
   /** True if step 1 (income) is complete */
   hasIncomeData: boolean;
-  /** True if step 2 (expenses + emergency fund) is complete */
+  /** True if step 2 (expenses + emergency fund + debt + safety) is complete */
   hasSafetyData: boolean;
+  /** True if step 3 (goal) is complete */
+  hasGoalData: boolean;
   /** True if minimum data for calculation engine is available */
   hasMinimumForCalculation: boolean;
+  /** True if profile meets all prerequisites for ready Safe-to-Spend */
+  isCompleteForSafeToSpend: boolean;
 };
 
 export function useFinancialProfile(userId?: string | number): UseFinancialProfileReturn {
@@ -86,9 +90,24 @@ export function useFinancialProfile(userId?: string | number): UseFinancialProfi
     profile !== null &&
     profile.monthly_essential_expenses !== null &&
     profile.monthly_essential_expenses > 0 &&
-    profile.emergency_fund !== null;
+    profile.emergency_fund !== null &&
+    profile.monthly_debt_payments !== null &&
+    profile.monthly_safety_allocation !== null;
+
+  const hasGoalData =
+    profile !== null &&
+    profile.goal_state !== 'unanswered' &&
+    (profile.goal_state === 'no_goal' ||
+      (Boolean(profile.primary_goal && profile.primary_goal.trim().length > 0) &&
+        profile.goal_monthly_allocation !== null));
 
   const hasMinimumForCalculation = hasIncomeData;
+
+  const isCompleteForSafeToSpend =
+    hasIncomeData &&
+    hasSafetyData &&
+    hasGoalData &&
+    profile?.income_stability !== 'fluktuatif';
 
   return {
     profile,
@@ -97,6 +116,8 @@ export function useFinancialProfile(userId?: string | number): UseFinancialProfi
     reload: load,
     hasIncomeData,
     hasSafetyData,
+    hasGoalData,
     hasMinimumForCalculation,
+    isCompleteForSafeToSpend,
   };
 }

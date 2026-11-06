@@ -1,19 +1,74 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { INITIAL_TRANSACTIONS } from '../models/mockData';
-import { Tx } from '../models/types';
+import { FinancialRole, Tx } from '../models/types';
 import {
   AtomicCreateTxResult,
   AtomicDeleteTxResult,
   transactionService,
 } from '../services/db/transactionService';
+import { resolveEffectiveRole } from '../services/financialCalculationEngine';
 import {
   formatToDisplay,
   getCurrentPeriodKey,
   getPeriodKeyFromDate,
 } from '../utils/date';
 
+export function withTransactionRole(tx: Tx, role: FinancialRole): Tx {
+  return {
+    ...tx,
+    financial_role_override: role,
+    resolved_financial_role: role,
+  };
+}
+
+export function resolveRoleMutationOutcome(
+  confirmed: Tx,
+  role: FinancialRole,
+  succeeded: boolean,
+  isLatest: boolean
+): { confirmed: Tx; rollback?: Tx; clear: boolean } {
+  if (succeeded) {
+    return { confirmed: withTransactionRole(confirmed, role), clear: isLatest };
+  }
+  return { confirmed, rollback: isLatest ? confirmed : undefined, clear: isLatest };
+}
+
+export function enqueueRoleOverrideWrite(
+  tails: Map<string | number, Promise<void>>,
+  txId: string | number,
+  write: () => Promise<boolean>
+): Promise<boolean> {
+  const previous = tails.get(txId);
+  const run = async () => {
+    try {
+      return await write();
+    } catch {
+      return false;
+    }
+  };
+
+  let currentTail: Promise<void>;
+  const next = previous ? previous.then(run, run) : run();
+  const settled = next.finally(() => {
+    if (tails.get(txId) === currentTail) {
+      tails.delete(txId);
+    }
+  });
+
+  currentTail = settled.then(
+    () => undefined,
+    () => undefined
+  );
+  tails.set(txId, currentTail);
+  return settled;
+}
+
 export function useTransactions(userId?: string | number) {
   const [transactions, setTransactions] = useState<Tx[]>(INITIAL_TRANSACTIONS);
+  const transactionGeneration = useRef(0);
+  const roleMutationVersions = useRef(new Map<string | number, number>());
+  const roleMutationConfirmed = useRef(new Map<string | number, Tx>());
+  const roleMutationTails = useRef(new Map<string | number, Promise<void>>());
   const [query, setQuery] = useState('');
   const [activeCat, setActiveCat] = useState('Semua');
 
@@ -21,22 +76,31 @@ export function useTransactions(userId?: string | number) {
 
   // Sync from Supabase when userId changes, and reset cleanly on logout/switch
   useEffect(() => {
-    setTransactions(INITIAL_TRANSACTIONS);
-    setQuery('');
-    setActiveCat('Semua');
-
-    if (!userId || typeof userId !== 'string' || !userId.includes('-')) return;
-
     let isMounted = true;
+    const timer = setTimeout(() => {
+      setTransactions(INITIAL_TRANSACTIONS);
+      setQuery('');
+      setActiveCat('Semua');
+    }, 0);
+
+    if (!userId || typeof userId !== 'string' || !userId.includes('-')) {
+      return () => {
+        clearTimeout(timer);
+        isMounted = false;
+      };
+    }
+
     async function loadTransactions() {
+      const fetchGeneration = transactionGeneration.current;
       const remote = await transactionService.fetchTransactions(userId as string);
-      if (isMounted && remote !== null) {
+      if (isMounted && remote !== null && transactionGeneration.current === fetchGeneration) {
         setTransactions(remote);
       }
     }
-    loadTransactions();
+    void loadTransactions();
 
     return () => {
+      clearTimeout(timer);
       isMounted = false;
     };
   }, [userId]);
@@ -44,7 +108,12 @@ export function useTransactions(userId?: string | number) {
   const filtered = useMemo(() => {
     const q = query.toLowerCase().trim();
     return transactions.filter((tx) => {
-      const matchCat = activeCat === 'Semua' || tx.cat === activeCat;
+      const matchCat =
+        activeCat === 'Semua'
+          ? true
+          : activeCat === 'Perlu Klasifikasi'
+          ? !tx.income && resolveEffectiveRole(tx, tx.category_financial_role).role === 'unknown'
+          : tx.cat === activeCat;
       const matchQ =
         !q ||
         tx.name.toLowerCase().includes(q) ||
@@ -124,6 +193,55 @@ export function useTransactions(userId?: string | number) {
     return { deleted: true, accountId: null, newBalance: null };
   };
 
+  const updateTransactionRole = async (
+    txId: string | number,
+    role: FinancialRole
+  ): Promise<boolean> => {
+    const version = (roleMutationVersions.current.get(txId) ?? 0) + 1;
+    transactionGeneration.current += 1;
+    roleMutationVersions.current.set(txId, version);
+
+    setTransactions((prev) => {
+      const current = prev.find((item) => item.id === txId);
+      if (current && !roleMutationConfirmed.current.has(txId)) {
+        roleMutationConfirmed.current.set(txId, current);
+      }
+      return prev.map((item) => (item.id === txId ? withTransactionRole(item, role) : item));
+    });
+
+    if (!userId || typeof userId !== 'string' || !userId.includes('-')) {
+      if (roleMutationVersions.current.get(txId) === version) {
+        roleMutationConfirmed.current.delete(txId);
+      }
+      return true;
+    }
+
+    const succeeded = await enqueueRoleOverrideWrite(
+      roleMutationTails.current,
+      txId,
+      () => transactionService.updateRoleOverride(txId, role)
+    );
+
+    const confirmed = roleMutationConfirmed.current.get(txId);
+    if (!confirmed) return false;
+
+    const outcome = resolveRoleMutationOutcome(
+      confirmed,
+      role,
+      succeeded,
+      roleMutationVersions.current.get(txId) === version
+    );
+    roleMutationConfirmed.current.set(txId, outcome.confirmed);
+    if (outcome.rollback) {
+      setTransactions((prev) => prev.map((item) => (item.id === txId ? outcome.rollback! : item)));
+    }
+    if (outcome.clear) {
+      if (succeeded) transactionGeneration.current += 1;
+      roleMutationConfirmed.current.delete(txId);
+    }
+    return succeeded;
+  };
+
   return {
     transactions,
     filtered,
@@ -138,5 +256,6 @@ export function useTransactions(userId?: string | number) {
     recentTransactions,
     addTransaction,
     removeTransaction,
+    updateTransactionRole,
   };
 }
