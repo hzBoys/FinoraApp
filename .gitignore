@@ -51,3 +51,8 @@ desktop.ini
 # generated native folders
 /ios
 /android
+
+# ADE v2.1 runtime and ephemeral orchestration artifacts
+.orca/tmp/
+.orca/reports/
+.ade/
