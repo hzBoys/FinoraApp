@@ -70,6 +70,7 @@ export const transactionService = {
           account_id,
           category_id,
           financial_role_override,
+          goal_id,
           categories (
             nama_kategori,
             financial_role
@@ -104,6 +105,7 @@ export const transactionService = {
           catatan: item.catatan ?? undefined,
           financial_role_override: item.financial_role_override ?? null,
           category_financial_role: catObj?.financial_role ?? 'unknown',
+          goal_id: item.goal_id ?? null,
         };
       });
     } catch (err) {
@@ -131,6 +133,7 @@ export const transactionService = {
         p_metode_bayar: tx.metode_bayar || 'Bank',
         p_catatan: tx.catatan || null,
         p_financial_role_override: tx.financial_role_override ?? null,
+        p_goal_id: tx.goal_id ?? null,
       });
 
       if (!error && data) {
@@ -182,6 +185,7 @@ export const transactionService = {
         p_metode_bayar: tx.metode_bayar || 'Bank',
         p_catatan: tx.catatan || null,
         p_financial_role_override: tx.financial_role_override ?? null,
+        p_goal_id: tx.goal_id ?? null,
       });
 
       if (!error && data) {
@@ -230,6 +234,10 @@ export const transactionService = {
 
       if (tx.catatan) {
         payload.catatan = tx.catatan;
+      }
+
+      if (tx.goal_id) {
+        payload.goal_id = tx.goal_id;
       }
 
       if (tx.account_id && typeof tx.account_id === 'string' && tx.account_id.includes('-')) {
@@ -286,19 +294,26 @@ export const transactionService = {
 
   async updateRoleOverride(
     txId: string | number,
-    role: FinancialRole
+    role: FinancialRole,
+    goalId?: string | null
   ): Promise<boolean> {
-    return this.updateTransactionBudgetRole(txId, role);
+    return this.updateTransactionBudgetRole(txId, role, goalId);
   },
 
   async updateTransactionBudgetRole(
     txId: string | number,
-    role: FinancialRole
+    role: FinancialRole,
+    goalId?: string | null
   ): Promise<boolean> {
     try {
+      const updates: Record<string, any> = { financial_role_override: role };
+      if (goalId !== undefined) {
+        updates.goal_id = goalId;
+      }
+
       const { error } = await supabase
         .from('transactions')
-        .update({ financial_role_override: role })
+        .update(updates)
         .eq('id', txId);
 
       if (error) {

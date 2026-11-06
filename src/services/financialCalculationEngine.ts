@@ -20,6 +20,12 @@ import {
   FinancialPositionResult,
   MonthlyRoleBreakdown,
 } from '../models/financialIntelligence';
+import {
+  FinancialGoal,
+  DeadlineStatus,
+  GoalsSummary,
+  GoalTradeOffImpact,
+} from '../models/financialGoals';
 import { getPeriodKeyFromDate } from '../utils/date';
 
 // ─── Primitive Helpers (exported for unit testing) ────────────────────────────
@@ -472,7 +478,8 @@ export const calcMonthlyRoleBreakdown = aggregateMonthToDateRoles;
  */
 export function computeSafeToSpend(
   profile: FinancialProfile | null,
-  mtdRoles: MonthlyRoleBreakdown
+  mtdRoles: MonthlyRoleBreakdown,
+  goals?: FinancialGoal[]
 ): SafeToSpendResult {
   const missingProfileFields: (keyof FinancialProfile)[] = [];
 
@@ -488,12 +495,16 @@ export function computeSafeToSpend(
   if (!profile || profile.monthly_safety_allocation === null) {
     missingProfileFields.push('monthly_safety_allocation');
   }
-  if (
-    !profile ||
-    profile.goal_state === 'unanswered' ||
-    (profile.goal_state === 'active' && profile.goal_monthly_allocation === null)
-  ) {
-    missingProfileFields.push('goal_state');
+
+  const hasGoalsTableRecords = Array.isArray(goals) && goals.length > 0;
+  if (!hasGoalsTableRecords) {
+    if (
+      !profile ||
+      profile.goal_state === 'unanswered' ||
+      (profile.goal_state === 'active' && profile.goal_monthly_allocation === null)
+    ) {
+      missingProfileFields.push('goal_state');
+    }
   }
 
   if (missingProfileFields.length > 0) {
@@ -550,7 +561,22 @@ export function computeSafeToSpend(
   const D_paid = mtdRoles.debtPaid;
   const S = validProfile.monthly_safety_allocation ?? 0;
   const S_paid = mtdRoles.safetyPaid;
-  const G = validProfile.goal_state === 'active' ? (validProfile.goal_monthly_allocation ?? 0) : 0;
+
+  let G = 0;
+  let goalPlannedSource: 'goals_table' | 'legacy_profile' = 'legacy_profile';
+  let activeGoalsCount = 0;
+
+  if (hasGoalsTableRecords) {
+    goalPlannedSource = 'goals_table';
+    const activeGoals = (goals || []).filter((g) => g.status === 'in_progress');
+    activeGoalsCount = activeGoals.length;
+    G = activeGoals.reduce((sum, g) => sum + g.monthly_allocation, 0);
+  } else {
+    goalPlannedSource = 'legacy_profile';
+    G = validProfile.goal_state === 'active' ? (validProfile.goal_monthly_allocation ?? 0) : 0;
+    activeGoalsCount =
+      validProfile.goal_state === 'active' && (validProfile.goal_monthly_allocation ?? 0) > 0 ? 1 : 0;
+  }
   const G_paid = mtdRoles.goalPaid;
 
   const essentialProtected = Math.max(E, E_paid);
@@ -558,9 +584,14 @@ export function computeSafeToSpend(
   const safetyProtected = Math.max(S, S_paid);
   const goalProtected = Math.max(G, G_paid);
 
-  const rawSafeToSpend = I - F_paid - essentialProtected - debtProtected - safetyProtected - goalProtected;
+  const rawSafeToSpend =
+    I - F_paid - essentialProtected - debtProtected - safetyProtected - goalProtected;
   const displaySafeToSpend = Math.max(0, rawSafeToSpend);
   const shortfall = Math.max(0, -rawSafeToSpend);
+
+  const totalPlannedCommitments = E + D + S + G;
+  const hasConstraintCollision = I < totalPlannedCommitments;
+  const collisionShortfall = hasConstraintCollision ? totalPlannedCommitments - I : 0;
 
   const breakdown: SafeToSpendBreakdown = {
     income: I,
@@ -580,6 +611,8 @@ export function computeSafeToSpend(
     rawSafeToSpend,
     displaySafeToSpend,
     shortfall,
+    goalPlannedSource,
+    activeGoalsCount,
   };
 
   return {
@@ -591,7 +624,10 @@ export function computeSafeToSpend(
     breakdown,
     unclassifiedCount: 0,
     missingProfileFields: [],
-    reasonText: shortfall > 0 ? 'Pengeluaran melebihi batas aman bulan ini' : 'Batas aman belanja aktif',
+    reasonText:
+      shortfall > 0 ? 'Pengeluaran melebihi batas aman bulan ini' : 'Batas aman belanja aktif',
+    hasConstraintCollision,
+    collisionShortfall,
   };
 }
 
@@ -707,3 +743,174 @@ export const calcFinancialPosition = (
     hasProfileIncome: Boolean(profile?.monthly_income && profile.monthly_income > 0),
   });
 };
+
+// ─── Goal-Based Intelligence (P2) ─────────────────────────────────────────────
+
+/**
+ * Deterministic Goal Progress Calculation.
+ * Sums initial_progress + all outgoing transactions attributed to goal.id with goal_contribution role.
+ * Non-goal_contribution and income transactions are strictly excluded.
+ */
+export function calcGoalProgress(goal: FinancialGoal, transactions: Tx[]): number {
+  const attributedSum = transactions
+    .filter(
+      (tx) =>
+        tx.goal_id === goal.id &&
+        !tx.income &&
+        (tx.financial_role_override === 'goal_contribution' ||
+          tx.category_financial_role === 'goal_contribution' ||
+          tx.resolved_financial_role === 'goal_contribution' ||
+          tx.cat?.toLowerCase() === 'tabungan')
+    )
+    .reduce((sum, tx) => sum + tx.amount, 0);
+
+  return goal.initial_progress + attributedSum;
+}
+
+/**
+ * Deterministic Goal Projection.
+ * Derives remaining target, progress percentage, projected months, projected date, and deadline status.
+ */
+export function calcGoalProjection(
+  goal: FinancialGoal,
+  progress: number,
+  referenceDate: Date = new Date()
+): {
+  remainingTarget: number;
+  progressPercentage: number;
+  projectedMonths: number | null;
+  projectedCompletionDate: string | null;
+  deadlineStatus: DeadlineStatus;
+  isTargetMet: boolean;
+} {
+  const remainingTarget = Math.max(0, goal.target_amount - progress);
+  const isTargetMet = progress >= goal.target_amount;
+  const progressPercentage =
+    goal.target_amount > 0
+      ? Math.min(100, Math.round((progress / goal.target_amount) * 1000) / 10)
+      : 100;
+
+  if (remainingTarget === 0 || isTargetMet) {
+    return {
+      remainingTarget: 0,
+      progressPercentage: 100,
+      projectedMonths: 0,
+      projectedCompletionDate: referenceDate.toISOString().slice(0, 10),
+      deadlineStatus: goal.target_date ? 'ON_TRACK' : 'NO_DEADLINE',
+      isTargetMet: true,
+    };
+  }
+
+  if (goal.monthly_allocation <= 0) {
+    return {
+      remainingTarget,
+      progressPercentage,
+      projectedMonths: null,
+      projectedCompletionDate: null,
+      deadlineStatus: goal.target_date ? 'DELAYED' : 'NO_DEADLINE',
+      isTargetMet: false,
+    };
+  }
+
+  const projectedMonths = Math.ceil(remainingTarget / goal.monthly_allocation);
+
+  const projDate = new Date(referenceDate);
+  projDate.setMonth(projDate.getMonth() + projectedMonths);
+  const projectedCompletionDate = projDate.toISOString().slice(0, 10);
+
+  let deadlineStatus: DeadlineStatus = 'NO_DEADLINE';
+  if (goal.target_date) {
+    deadlineStatus = projectedCompletionDate <= goal.target_date ? 'ON_TRACK' : 'DELAYED';
+  }
+
+  return {
+    remainingTarget,
+    progressPercentage,
+    projectedMonths,
+    projectedCompletionDate,
+    deadlineStatus,
+    isTargetMet: false,
+  };
+}
+
+/**
+ * Goals summary aggregation.
+ * Computes active, completed, paused counts, total progress and canonical G_total.
+ */
+export function calcGoalsSummary(
+  goals: FinancialGoal[],
+  legacyProfile?: FinancialProfile | null
+): GoalsSummary {
+  const totalGoalsCount = goals.length;
+  const activeGoals = goals.filter((g) => g.status === 'in_progress');
+  const completedGoalsCount = goals.filter((g) => g.status === 'completed').length;
+  const pausedGoalsCount = goals.filter((g) => g.status === 'paused').length;
+
+  let totalMonthlyAllocation = 0;
+  if (goals.length > 0) {
+    totalMonthlyAllocation = activeGoals.reduce((sum, g) => sum + g.monthly_allocation, 0);
+  } else {
+    totalMonthlyAllocation =
+      legacyProfile?.goal_state === 'active' ? (legacyProfile?.goal_monthly_allocation ?? 0) : 0;
+  }
+
+  const totalTargetAmount = goals.reduce((sum, g) => sum + g.target_amount, 0);
+  const totalCurrentProgress = goals.reduce((sum, g) => sum + g.initial_progress, 0);
+
+  return {
+    totalGoalsCount,
+    activeGoalsCount: activeGoals.length,
+    completedGoalsCount,
+    pausedGoalsCount,
+    totalMonthlyAllocation,
+    totalTargetAmount,
+    totalCurrentProgress,
+  };
+}
+
+/**
+ * Goal trade-off calculator.
+ * Evaluates how modifying a goal's allocation affects Safe-to-Spend, constraint collisions,
+ * and completion projection.
+ */
+export function calcGoalTradeOff(
+  goals: FinancialGoal[],
+  profile: FinancialProfile | null,
+  mtdRoles: MonthlyRoleBreakdown,
+  targetGoalId: string,
+  newAllocation: number,
+  referenceDate: Date = new Date()
+): GoalTradeOffImpact | null {
+  const targetGoal = goals.find((g) => g.id === targetGoalId);
+  if (!targetGoal) return null;
+
+  const originalResult = computeSafeToSpend(profile, mtdRoles, goals);
+
+  const modifiedGoals = goals.map((g) =>
+    g.id === targetGoalId ? { ...g, monthly_allocation: Math.max(0, newAllocation) } : g
+  );
+  const modifiedResult = computeSafeToSpend(profile, mtdRoles, modifiedGoals);
+
+  const origProj = calcGoalProjection(targetGoal, targetGoal.initial_progress, referenceDate);
+  const newProj = calcGoalProjection(
+    { ...targetGoal, monthly_allocation: Math.max(0, newAllocation) },
+    targetGoal.initial_progress,
+    referenceDate
+  );
+
+  const origAmount = originalResult.amount ?? 0;
+  const newAmount = modifiedResult.amount ?? 0;
+
+  return {
+    goalId: targetGoalId,
+    originalAllocation: targetGoal.monthly_allocation,
+    newAllocation: Math.max(0, newAllocation),
+    deltaSafeToSpend: newAmount - origAmount,
+    newShortfall: modifiedResult.shortfall,
+    originalProjectedMonths: origProj.projectedMonths,
+    newProjectedMonths: newProj.projectedMonths,
+    originalProjectedDate: origProj.projectedCompletionDate,
+    newProjectedDate: newProj.projectedCompletionDate,
+    hasCollision: modifiedResult.hasConstraintCollision ?? false,
+  };
+}

@@ -8,11 +8,13 @@ import {
   FinancialPositionResult,
   SafeToSpendResult,
 } from '../../models/financialIntelligence';
+import { GoalWithProjection, GoalsSummary } from '../../models/financialGoals';
 import { AdvisorCard } from '../components/cards/AdvisorCard';
 import { BalanceHeroCard } from '../components/cards/BalanceHeroCard';
 import { BudgetProgressCard } from '../components/cards/BudgetProgressCard';
 import { CashFlowCard } from '../components/cards/CashFlowCard';
 import { FinancialOverviewCard } from '../components/cards/FinancialOverviewCard';
+import { GoalCard } from '../components/goals/GoalCard';
 import { TransactionRowItem } from '../components/transactions/TransactionRowItem';
 import { getCurrentPeriodLabel } from '../../utils/date';
 
@@ -35,6 +37,13 @@ type HomeScreenProps = {
   safeToSpend?: SafeToSpendResult;
   financialPosition?: FinancialPositionResult;
   unclassifiedCount?: number;
+  goals?: GoalWithProjection[];
+  goalsSummary?: GoalsSummary;
+  hasConstraintCollision?: boolean;
+  collisionShortfall?: number;
+  onPressManageGoals?: () => void;
+  onPressAddGoal?: () => void;
+  onPressGoalItem?: (goal: GoalWithProjection) => void;
   onPressWhySafeToSpend?: () => void;
   onPressCompleteFinancialProfile?: (step?: 1 | 2 | 3) => void;
   onPressClassifyTransactions?: () => void;
@@ -65,6 +74,13 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   safeToSpend,
   financialPosition,
   unclassifiedCount,
+  goals,
+  goalsSummary,
+  hasConstraintCollision = false,
+  collisionShortfall = 0,
+  onPressManageGoals,
+  onPressAddGoal,
+  onPressGoalItem,
   onPressWhySafeToSpend,
   onPressCompleteFinancialProfile,
   onPressClassifyTransactions,
@@ -137,6 +153,19 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           onPressWhy={onPressWhySafeToSpend ?? (() => {})}
           onPressCompleteProfile={onPressCompleteFinancialProfile}
           onPressClassifyTransactions={onPressClassifyTransactions}
+        />
+      )}
+
+      {/* Financial Goals (P2) */}
+      {goals && goalsSummary && (
+        <GoalCard
+          goals={goals}
+          summary={goalsSummary}
+          hasConstraintCollision={hasConstraintCollision}
+          collisionShortfall={collisionShortfall}
+          onPressManageGoals={onPressManageGoals ?? (() => {})}
+          onPressAddGoal={onPressAddGoal ?? (() => {})}
+          onPressGoalItem={onPressGoalItem}
         />
       )}
 

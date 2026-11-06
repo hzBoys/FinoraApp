@@ -13,11 +13,16 @@ import {
   getPeriodKeyFromDate,
 } from '../utils/date';
 
-export function withTransactionRole(tx: Tx, role: FinancialRole): Tx {
+export function withTransactionRole(
+  tx: Tx,
+  role: FinancialRole,
+  goalId?: string | null
+): Tx {
   return {
     ...tx,
     financial_role_override: role,
     resolved_financial_role: role,
+    goal_id: goalId !== undefined ? goalId : tx.goal_id,
   };
 }
 
@@ -25,10 +30,11 @@ export function resolveRoleMutationOutcome(
   confirmed: Tx,
   role: FinancialRole,
   succeeded: boolean,
-  isLatest: boolean
+  isLatest: boolean,
+  goalId?: string | null
 ): { confirmed: Tx; rollback?: Tx; clear: boolean } {
   if (succeeded) {
-    return { confirmed: withTransactionRole(confirmed, role), clear: isLatest };
+    return { confirmed: withTransactionRole(confirmed, role, goalId), clear: isLatest };
   }
   return { confirmed, rollback: isLatest ? confirmed : undefined, clear: isLatest };
 }
@@ -195,7 +201,8 @@ export function useTransactions(userId?: string | number) {
 
   const updateTransactionRole = async (
     txId: string | number,
-    role: FinancialRole
+    role: FinancialRole,
+    goalId?: string | null
   ): Promise<boolean> => {
     const version = (roleMutationVersions.current.get(txId) ?? 0) + 1;
     transactionGeneration.current += 1;
@@ -206,7 +213,9 @@ export function useTransactions(userId?: string | number) {
       if (current && !roleMutationConfirmed.current.has(txId)) {
         roleMutationConfirmed.current.set(txId, current);
       }
-      return prev.map((item) => (item.id === txId ? withTransactionRole(item, role) : item));
+      return prev.map((item) =>
+        item.id === txId ? withTransactionRole(item, role, goalId) : item
+      );
     });
 
     if (!userId || typeof userId !== 'string' || !userId.includes('-')) {
@@ -219,7 +228,7 @@ export function useTransactions(userId?: string | number) {
     const succeeded = await enqueueRoleOverrideWrite(
       roleMutationTails.current,
       txId,
-      () => transactionService.updateRoleOverride(txId, role)
+      () => transactionService.updateRoleOverride(txId, role, goalId)
     );
 
     const confirmed = roleMutationConfirmed.current.get(txId);
@@ -229,7 +238,8 @@ export function useTransactions(userId?: string | number) {
       confirmed,
       role,
       succeeded,
-      roleMutationVersions.current.get(txId) === version
+      roleMutationVersions.current.get(txId) === version,
+      goalId
     );
     roleMutationConfirmed.current.set(txId, outcome.confirmed);
     if (outcome.rollback) {

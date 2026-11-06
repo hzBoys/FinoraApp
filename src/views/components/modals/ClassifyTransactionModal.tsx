@@ -12,13 +12,15 @@ import { useThemeContext } from '../../../context/ThemeContext';
 import { LAYOUT } from '../../../constants/theme';
 import { FONT } from '../../../constants/typography';
 import { FinancialRole, Tx } from '../../../models/types';
+import { FinancialGoal } from '../../../models/financialGoals';
 import { CategoryIconBadge } from '../icons/CategoryIconBadge';
 
 export type ClassifyTransactionModalProps = {
   visible: boolean;
   transaction: Tx | null;
   onClose: () => void;
-  onSelectRole: (tx: Tx, role: FinancialRole) => Promise<void> | void;
+  onSelectRole: (tx: Tx, role: FinancialRole, goalId?: string | null) => Promise<void> | void;
+  goals?: FinancialGoal[];
   bottomSafeInset?: number;
 };
 
@@ -87,19 +89,47 @@ export const ClassifyTransactionModal: React.FC<ClassifyTransactionModalProps> =
   transaction,
   onClose,
   onSelectRole,
+  goals = [],
   bottomSafeInset = LAYOUT.bottomSafeHeight,
 }) => {
   const { colors, isDark } = useThemeContext();
   const [isSaving, setIsSaving] = useState(false);
+  const [selectedGoalId, setSelectedGoalId] = useState<string | null>(null);
+  const [isGoalPicking, setIsGoalPicking] = useState(false);
+
+  React.useEffect(() => {
+    if (transaction) {
+      setSelectedGoalId(transaction.goal_id ?? null);
+      setIsGoalPicking(transaction.financial_role_override === 'goal_contribution');
+    }
+  }, [transaction]);
 
   if (!transaction) return null;
+
+  const activeGoals = goals.filter((g) => g.status === 'in_progress');
 
   const handleSelectRole = async (role: FinancialRole) => {
     if (isSaving) return;
 
+    if (role === 'goal_contribution' && activeGoals.length > 0 && !isGoalPicking) {
+      setIsGoalPicking(true);
+      return;
+    }
+
     setIsSaving(true);
     try {
-      await onSelectRole(transaction, role);
+      const targetGoalId = role === 'goal_contribution' ? selectedGoalId : null;
+      await onSelectRole(transaction, role, targetGoalId);
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  const handleConfirmGoalSelection = async () => {
+    if (isSaving) return;
+    setIsSaving(true);
+    try {
+      await onSelectRole(transaction, 'goal_contribution', selectedGoalId);
     } finally {
       setIsSaving(false);
     }
@@ -198,73 +228,152 @@ export const ClassifyTransactionModal: React.FC<ClassifyTransactionModalProps> =
                 const iconColor = isDark ? opt.colorDark : opt.colorLight;
 
                 return (
-                  <TouchableOpacity
-                    key={opt.role}
-                    style={[
-                      styles.optionRow,
-                      {
-                        backgroundColor: isSelected
-                          ? isDark
-                            ? '#1C3D2F'
-                            : colors.mintBg
-                          : isDark
-                          ? '#242426'
-                          : colors.surface,
-                        borderColor: isSelected
-                          ? isDark
-                            ? colors.secondary
-                            : colors.primary
-                          : colors.border,
-                      },
-                    ]}
-                    onPress={() => void handleSelectRole(opt.role)}
-                    disabled={isSaving}
-                    activeOpacity={0.75}
-                  >
-                    <View
+                  <React.Fragment key={opt.role}>
+                    <TouchableOpacity
                       style={[
-                        styles.optionIconBox,
+                        styles.optionRow,
                         {
-                          backgroundColor: isDark ? '#1C1C1E' : '#FFFFFF',
-                          borderColor: colors.border,
+                          backgroundColor: isSelected
+                            ? isDark
+                              ? '#1C3D2F'
+                              : colors.mintBg
+                            : isDark
+                            ? '#242426'
+                            : colors.surface,
+                          borderColor: isSelected
+                            ? isDark
+                              ? colors.secondary
+                              : colors.primary
+                            : colors.border,
                         },
                       ]}
+                      onPress={() => void handleSelectRole(opt.role)}
+                      disabled={isSaving}
+                      activeOpacity={0.75}
                     >
-                      <Ionicons name={opt.icon} size={20} color={iconColor} />
-                    </View>
-
-                    <View style={{ flex: 1, paddingHorizontal: 10 }}>
-                      <Text
+                      <View
                         style={[
-                          styles.optionLabel,
-                          { color: colors.textPrimary },
-                          isSelected && { fontFamily: FONT.bold },
+                          styles.optionIconBox,
+                          {
+                            backgroundColor: isDark ? '#1C1C1E' : '#FFFFFF',
+                            borderColor: colors.border,
+                          },
                         ]}
                       >
-                        {opt.label}
-                      </Text>
-                      <Text
-                        style={[styles.optionDesc, { color: colors.textSecondary }]}
-                        numberOfLines={2}
-                      >
-                        {opt.desc}
-                      </Text>
-                    </View>
+                        <Ionicons name={opt.icon} size={20} color={iconColor} />
+                      </View>
 
-                    {isSelected ? (
-                      <Ionicons
-                        name="checkmark-circle"
-                        size={22}
-                        color={colors.secondary}
-                      />
-                    ) : (
-                      <Ionicons
-                        name="chevron-forward"
-                        size={18}
-                        color={colors.textMuted}
-                      />
+                      <View style={{ flex: 1, paddingHorizontal: 10 }}>
+                        <Text
+                          style={[
+                            styles.optionLabel,
+                            { color: colors.textPrimary },
+                            isSelected && { fontFamily: FONT.bold },
+                          ]}
+                        >
+                          {opt.label}
+                        </Text>
+                        <Text
+                          style={[styles.optionDesc, { color: colors.textSecondary }]}
+                          numberOfLines={2}
+                        >
+                          {opt.desc}
+                        </Text>
+                      </View>
+
+                      {isSelected ? (
+                        <Ionicons
+                          name="checkmark-circle"
+                          size={22}
+                          color={colors.secondary}
+                        />
+                      ) : (
+                        <Ionicons
+                          name="chevron-forward"
+                          size={18}
+                          color={colors.textMuted}
+                        />
+                      )}
+                    </TouchableOpacity>
+
+                    {opt.role === 'goal_contribution' && isGoalPicking && activeGoals.length > 0 && (
+                      <View
+                        style={[
+                          styles.goalSelectionWrap,
+                          {
+                            backgroundColor: isDark ? '#1C1C1E' : colors.surface,
+                            borderColor: colors.border,
+                          },
+                        ]}
+                      >
+                        <Text style={[styles.goalPickerLabel, { color: colors.textSecondary }]}>
+                          Hubungkan ke Target Finansial:
+                        </Text>
+                        <View style={styles.goalChipsList}>
+                          <TouchableOpacity
+                            style={[
+                              styles.goalChip,
+                              {
+                                backgroundColor:
+                                  selectedGoalId === null ? colors.primary : isDark ? '#242426' : '#FFFFFF',
+                                borderColor: colors.border,
+                              },
+                            ]}
+                            onPress={() => setSelectedGoalId(null)}
+                          >
+                            <Text
+                              style={[
+                                styles.goalChipText,
+                                { color: selectedGoalId === null ? '#FFFFFF' : colors.textSecondary },
+                              ]}
+                            >
+                              Tanpa Target Spesifik
+                            </Text>
+                          </TouchableOpacity>
+
+                          {activeGoals.map((g) => {
+                            const isGoalSelected = selectedGoalId === g.id;
+                            return (
+                              <TouchableOpacity
+                                key={g.id}
+                                style={[
+                                  styles.goalChip,
+                                  {
+                                    backgroundColor:
+                                      isGoalSelected ? colors.primary : isDark ? '#242426' : '#FFFFFF',
+                                    borderColor: isGoalSelected ? colors.primary : colors.border,
+                                  },
+                                ]}
+                                onPress={() => setSelectedGoalId(g.id)}
+                              >
+                                <Text
+                                  style={[
+                                    styles.goalChipText,
+                                    { color: isGoalSelected ? '#FFFFFF' : colors.textSecondary },
+                                  ]}
+                                >
+                                  {g.name}
+                                </Text>
+                              </TouchableOpacity>
+                            );
+                          })}
+                        </View>
+
+                        <TouchableOpacity
+                          style={[
+                            styles.confirmGoalBtn,
+                            { backgroundColor: isDark ? '#2D6A4F' : colors.primary },
+                          ]}
+                          onPress={handleConfirmGoalSelection}
+                          disabled={isSaving}
+                        >
+                          <Text style={styles.confirmGoalBtnText}>
+                            {isSaving ? 'Menyimpan...' : 'Simpan Alokasi Target'}
+                          </Text>
+                        </TouchableOpacity>
+                      </View>
                     )}
-                  </TouchableOpacity>
+                  </React.Fragment>
                 );
               })}
             </ScrollView>
@@ -374,5 +483,44 @@ const styles = StyleSheet.create({
     fontSize: 11,
     marginTop: 2,
     lineHeight: 15,
+  },
+  goalSelectionWrap: {
+    padding: 12,
+    borderRadius: 12,
+    marginTop: 4,
+    marginBottom: 8,
+    borderWidth: 1,
+    gap: 8,
+  },
+  goalPickerLabel: {
+    fontFamily: FONT.semiBold,
+    fontSize: 12,
+  },
+  goalChipsList: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6,
+  },
+  goalChip: {
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 14,
+    borderWidth: 1,
+  },
+  goalChipText: {
+    fontFamily: FONT.medium,
+    fontSize: 11,
+  },
+  confirmGoalBtn: {
+    height: 38,
+    borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: 4,
+  },
+  confirmGoalBtnText: {
+    fontFamily: FONT.bold,
+    fontSize: 12,
+    color: '#FFFFFF',
   },
 });

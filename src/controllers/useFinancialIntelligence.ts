@@ -19,6 +19,7 @@ import {
   FinancialPositionResult,
   MonthlyRoleBreakdown,
 } from '../models/financialIntelligence';
+import { FinancialGoal } from '../models/financialGoals';
 import {
   aggregateMonthToDateRoles,
   computeSafeToSpend,
@@ -34,6 +35,7 @@ export type UseFinancialIntelligenceParams = {
   transactions: Tx[];
   accounts: Account[];
   budget: Budget;
+  goals?: FinancialGoal[];
   isLoadingProfile?: boolean;
 };
 
@@ -45,12 +47,14 @@ export type UseFinancialIntelligenceReturn = {
   unclassifiedTransactions: Tx[];
   unclassifiedCount: number;
   isReady: boolean;
+  hasConstraintCollision: boolean;
+  collisionShortfall: number;
 };
 
 export function useFinancialIntelligence(
   params: UseFinancialIntelligenceParams
 ): UseFinancialIntelligenceReturn {
-  const { profile, transactions, accounts, budget } = params;
+  const { profile, transactions, accounts, budget, goals } = params;
 
   const currentPeriodKey = useMemo(() => getCurrentPeriodKey(), []);
 
@@ -59,8 +63,8 @@ export function useFinancialIntelligence(
   }, [transactions, currentPeriodKey]);
 
   const safeToSpend = useMemo(() => {
-    return computeSafeToSpend(profile, roleBreakdown);
-  }, [profile, roleBreakdown]);
+    return computeSafeToSpend(profile, roleBreakdown, goals);
+  }, [profile, roleBreakdown, goals]);
 
   const financialPosition = useMemo(() => {
     const hasTransactionsThisPeriod = transactions.some(
@@ -96,5 +100,7 @@ export function useFinancialIntelligence(
     unclassifiedTransactions,
     unclassifiedCount: roleBreakdown.unknownSpendingCount,
     isReady: safeToSpend.status === 'ready',
+    hasConstraintCollision: Boolean(safeToSpend.hasConstraintCollision),
+    collisionShortfall: safeToSpend.collisionShortfall ?? 0,
   };
 }

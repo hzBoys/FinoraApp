@@ -306,6 +306,8 @@ export type SafeToSpendBreakdown = {
   rawSafeToSpend: number;         // Raw = I - F_paid - sum(protected)
   displaySafeToSpend: number;     // max(0, Raw)
   shortfall: number;              // max(0, -Raw)
+  goalPlannedSource?: 'goals_table' | 'legacy_profile';
+  activeGoalsCount?: number;
 };
 
 export type SafeToSpendResult = {
@@ -318,6 +320,8 @@ export type SafeToSpendResult = {
   unclassifiedCount: number;
   missingProfileFields: (keyof FinancialProfile)[];
   reasonText: string;
+  hasConstraintCollision?: boolean;
+  collisionShortfall?: number;
 };
 
 // ─── Financial Position (P1 Factual Cash Flow) ────────────────────────────────

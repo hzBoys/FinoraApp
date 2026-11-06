@@ -29,6 +29,8 @@ import { useMagicReceipt } from './src/controllers/useMagicReceipt';
 import { useAutoPortfolioScan } from './src/controllers/useAutoPortfolioScan';
 import { useFinancialProfile } from './src/controllers/useFinancialProfile';
 import { useFinancialIntelligence } from './src/controllers/useFinancialIntelligence';
+import { useFinancialGoals } from './src/controllers/useFinancialGoals';
+import { GoalWithProjection } from './src/models/financialGoals';
 import { accountService } from './src/services/db/accountService';
 import { resolveImagePayload, storageService } from './src/services/db/storageService';
 import {
@@ -49,6 +51,7 @@ import { NotificationSettingsModal } from './src/views/components/modals/Notific
 import { FinancialProfileModal } from './src/views/components/modals/FinancialProfileModal';
 import { FinancialOverviewModal } from './src/views/components/modals/FinancialOverviewModal';
 import { ClassifyTransactionModal } from './src/views/components/modals/ClassifyTransactionModal';
+import { GoalsManagerModal } from './src/views/components/modals/GoalsManagerModal';
 
 import { LoginScreen } from './src/views/screens/LoginScreen';
 import { RegisterScreen } from './src/views/screens/RegisterScreen';
@@ -75,6 +78,8 @@ function MainApp() {
   const [isNotifModalOpen, setIsNotifModalOpen] = useState(false);
   const [isFinancialProfileOpen, setIsFinancialProfileOpen] = useState(false);
   const [isOverviewModalOpen, setIsOverviewModalOpen] = useState(false);
+  const [isGoalsModalOpen, setIsGoalsModalOpen] = useState(false);
+  const [isGoalsAddMode, setIsGoalsAddMode] = useState(false);
   const [classifyingTx, setClassifyingTx] = useState<Tx | null>(null);
   const [notifPrefs, setNotifPrefs] = useState<NotificationPreferences>(
     DEFAULT_NOTIFICATION_PREFERENCES
@@ -201,6 +206,11 @@ function MainApp() {
   const magicReceipt = useMagicReceipt(handleTransactionAdded, currentUser.id);
   const autoPortfolio = useAutoPortfolioScan(updateBalance, currentUser.id);
   const financialProfile = useFinancialProfile(currentUser.id);
+  const financialGoals = useFinancialGoals(
+    currentUser.id,
+    transactions,
+    financialProfile.profile
+  );
 
   const {
     budget,
@@ -224,6 +234,7 @@ function MainApp() {
     transactions,
     accounts,
     budget,
+    goals: financialGoals.goals,
     isLoadingProfile: financialProfile.isLoading,
   });
 
@@ -382,6 +393,22 @@ function MainApp() {
             safeToSpend={financialIntelligence.safeToSpend}
             financialPosition={financialIntelligence.financialPosition}
             unclassifiedCount={financialIntelligence.unclassifiedCount}
+            goals={financialGoals.goalsWithProjections}
+            goalsSummary={financialGoals.goalsSummary}
+            hasConstraintCollision={financialIntelligence.hasConstraintCollision}
+            collisionShortfall={financialIntelligence.collisionShortfall}
+            onPressManageGoals={() => {
+              setIsGoalsAddMode(false);
+              setIsGoalsModalOpen(true);
+            }}
+            onPressAddGoal={() => {
+              setIsGoalsAddMode(true);
+              setIsGoalsModalOpen(true);
+            }}
+            onPressGoalItem={() => {
+              setIsGoalsAddMode(false);
+              setIsGoalsModalOpen(true);
+            }}
             onPressWhySafeToSpend={() => setIsOverviewModalOpen(true)}
             onPressCompleteFinancialProfile={() => setIsFinancialProfileOpen(true)}
             onPressClassifyTransactions={() => {
@@ -464,6 +491,7 @@ function MainApp() {
         onClose={() => setIsAddModalOpen(false)}
         onSave={handleTransactionAdded}
         accounts={accounts}
+        goals={financialGoals.goals}
         bottomSafeInset={insets.bottom}
       />
 
@@ -566,14 +594,29 @@ function MainApp() {
       <ClassifyTransactionModal
         visible={!!classifyingTx}
         transaction={classifyingTx}
+        goals={financialGoals.goals}
         onClose={() => setClassifyingTx(null)}
-        onSelectRole={async (tx, role) => {
-          if (await updateTransactionRole(tx.id, role)) {
+        onSelectRole={async (tx, role, goalId) => {
+          if (await updateTransactionRole(tx.id, role, goalId)) {
             setClassifyingTx(null);
           } else {
             Alert.alert('Klasifikasi Gagal Disimpan', 'Coba lagi beberapa saat lagi.');
           }
         }}
+        bottomSafeInset={insets.bottom}
+      />
+
+      {/* 10. Modal Kelola Target Finansial (P2) */}
+      <GoalsManagerModal
+        visible={isGoalsModalOpen}
+        goals={financialGoals.goalsWithProjections}
+        initialAddMode={isGoalsAddMode}
+        key={isGoalsAddMode ? 'create' : 'list'}
+        onClose={() => setIsGoalsModalOpen(false)}
+        onCreateGoal={financialGoals.createGoal}
+        onUpdateGoal={financialGoals.updateGoal}
+        onDeleteGoal={financialGoals.deleteGoal}
+        onUpdateStatus={financialGoals.updateGoalStatus}
         bottomSafeInset={insets.bottom}
       />
 

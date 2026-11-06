@@ -51,6 +51,7 @@ export type Tx = {
   financial_role_override?: FinancialRole | null;
   category_financial_role?: FinancialRole;
   resolved_financial_role?: FinancialRole;
+  goal_id?: string | null;
 };
 
 export type ScanResult = {

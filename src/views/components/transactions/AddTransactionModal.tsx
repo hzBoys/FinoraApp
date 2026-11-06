@@ -15,19 +15,29 @@ import { useThemeContext } from '../../../context/ThemeContext';
 import { LAYOUT } from '../../../constants/theme';
 import { FONT } from '../../../constants/typography';
 import { Account, Tx } from '../../../models/types';
+import { FinancialGoal } from '../../../models/financialGoals';
 import { CategoryIconBadge } from '../icons/CategoryIconBadge';
 import { CalendarDatePickerModal } from '../modals/CalendarDatePickerModal';
 import { getDeviceNow, SelectedDateResult } from '../../../utils/date';
 import { formatRupiahInput, parseRupiahInput } from '../../../utils/currency';
 import { Ionicons } from '@expo/vector-icons';
 
-const EXPENSE_CATS = ['Makan', 'Transportasi', 'Belanja', 'Hiburan', 'Tagihan', 'Transfer'] as const;
+const EXPENSE_CATS = [
+  'Makan',
+  'Transportasi',
+  'Belanja',
+  'Hiburan',
+  'Tagihan',
+  'Transfer',
+  'Tabungan',
+] as const;
 
 type AddTransactionModalProps = {
   visible: boolean;
   onClose: () => void;
   onSave: (tx: Tx) => void;
   accounts?: Account[];
+  goals?: FinancialGoal[];
   bottomSafeInset?: number;
 };
 
@@ -36,6 +46,7 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
   onClose,
   onSave,
   accounts = [],
+  goals = [],
   bottomSafeInset = LAYOUT.bottomSafeHeight,
 }) => {
   const { colors, isDark } = useThemeContext();
@@ -47,6 +58,7 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
   const [selectedAccountId, setSelectedAccountId] = useState<number | string>(
     accounts.length > 0 ? accounts[0].account_id : 1
   );
+  const [selectedGoalId, setSelectedGoalId] = useState<string | null>(null);
 
   // Dynamic device date
   const [dateInfo, setDateInfo] = useState<SelectedDateResult>(getDeviceNow());
@@ -68,6 +80,7 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
     setIsIncome(false);
     setCat('Makan');
     setSelectedAccountId(accountList[0]?.account_id ?? 1);
+    setSelectedGoalId(null);
     setDateInfo(getDeviceNow());
     setIsCalendarOpen(false);
     setError('');
@@ -113,6 +126,11 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
       income: isIncome,
       account_id: selectedAccountId,
       metode_bayar: selectedAccount?.nama_akun ?? 'Bank',
+      goal_id: !isIncome && selectedGoalId ? selectedGoalId : null,
+      financial_role_override:
+        !isIncome && (selectedGoalId || cat === 'Tabungan')
+          ? 'goal_contribution'
+          : null,
     };
 
     onSave(newTx);
@@ -294,6 +312,91 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
                       );
                     })}
                   </View>
+                </>
+              )}
+
+              {/* Pilihan Target Finansial (Jika Pengeluaran & ada target aktif) */}
+              {!isIncome && goals.length > 0 && (
+                <>
+                  <Text style={[styles.label, { color: colors.textSecondary }]}>
+                    Tautkan ke Target Finansial (Opsional)
+                  </Text>
+                  <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 6 }}>
+                    <TouchableOpacity
+                      style={[
+                        styles.catChip,
+                        {
+                          backgroundColor:
+                            selectedGoalId === null
+                              ? isDark
+                                ? '#2D6A4F'
+                                : colors.primary
+                              : isDark
+                              ? '#242426'
+                              : colors.surface,
+                          borderColor: selectedGoalId === null ? colors.primary : colors.border,
+                          marginRight: 8,
+                        },
+                      ]}
+                      onPress={() => setSelectedGoalId(null)}
+                      activeOpacity={0.7}
+                    >
+                      <Text
+                        style={[
+                          styles.catChipText,
+                          { color: selectedGoalId === null ? '#FFFFFF' : colors.textSecondary },
+                          selectedGoalId === null && { fontFamily: FONT.bold },
+                        ]}
+                      >
+                        Tanpa Target
+                      </Text>
+                    </TouchableOpacity>
+
+                    {goals
+                      .filter((g) => g.status === 'in_progress')
+                      .map((g) => {
+                        const active = selectedGoalId === g.id;
+                        return (
+                          <TouchableOpacity
+                            key={g.id}
+                            style={[
+                              styles.catChip,
+                              {
+                                backgroundColor: active
+                                  ? isDark
+                                    ? '#2D6A4F'
+                                    : colors.primary
+                                  : isDark
+                                  ? '#242426'
+                                  : colors.surface,
+                                borderColor: active ? colors.primary : colors.border,
+                                marginRight: 8,
+                              },
+                            ]}
+                            onPress={() => {
+                              setSelectedGoalId(g.id);
+                              setCat('Tabungan');
+                            }}
+                            activeOpacity={0.7}
+                          >
+                            <Ionicons
+                              name="flag-outline"
+                              size={14}
+                              color={active ? '#FFFFFF' : colors.secondary}
+                            />
+                            <Text
+                              style={[
+                                styles.catChipText,
+                                { color: active ? '#FFFFFF' : colors.textSecondary },
+                                active && { fontFamily: FONT.bold },
+                              ]}
+                            >
+                              {g.name}
+                            </Text>
+                          </TouchableOpacity>
+                        );
+                      })}
+                  </ScrollView>
                 </>
               )}
 
