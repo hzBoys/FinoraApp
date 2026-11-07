@@ -4,6 +4,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useThemeContext } from '../../../context/ThemeContext';
 import { FONT } from '../../../constants/typography';
 import { CategoryIconBadge } from '../icons/CategoryIconBadge';
+import { FinoraInsight } from '../../../models/financialInsights';
 
 type AdvisorCardProps = {
   title?: string;
@@ -12,6 +13,7 @@ type AdvisorCardProps = {
   isAiGenerated?: boolean;
   isRefreshingAi?: boolean;
   onRefreshAi?: () => void;
+  insights?: readonly FinoraInsight[];
 };
 
 export const AdvisorCard: React.FC<AdvisorCardProps> = ({
@@ -21,6 +23,7 @@ export const AdvisorCard: React.FC<AdvisorCardProps> = ({
   isAiGenerated = false,
   isRefreshingAi = false,
   onRefreshAi,
+  insights,
 }) => {
   const { colors } = useThemeContext();
 
@@ -29,6 +32,31 @@ export const AdvisorCard: React.FC<AdvisorCardProps> = ({
     (isAiGenerated
       ? 'Rekomendasi personal Gemini AI berbasis analisis pengeluaran & anggaran'
       : 'Rekomendasi otomatis berbasis analisis pengeluaran & anggaran');
+  const groupLabel = {
+    needs_attention: 'Perlu Perhatian',
+    opportunity: 'Peluang',
+    progress: 'Progres',
+  } as const;
+
+  if (insights) {
+    return (
+      <View style={[styles.insightsCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
+        <Text style={[styles.insightsHeading, { color: colors.isDark ? colors.secondary : colors.primary }]}>
+          Finora Insights
+        </Text>
+        {insights.slice(0, 3).map((insight) => (
+          <View key={insight.id} style={[styles.insightItem, { borderTopColor: colors.border }]}>
+            <Text style={[styles.insightGroup, { color: colors.textMuted }]}>{groupLabel[insight.group]}</Text>
+            <Text style={[styles.advisorTitle, { color: colors.textPrimary }]}>{insight.title}</Text>
+            <Text style={[styles.advisorBody, { color: colors.textSecondary }]}>{insight.body}</Text>
+          </View>
+        ))}
+        {insights.length === 0 && (
+          <Text style={[styles.advisorBody, { color: colors.textSecondary }]}>Belum ada insight finansial saat ini.</Text>
+        )}
+      </View>
+    );
+  }
 
   return (
     <View style={[styles.advisorCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
@@ -91,6 +119,29 @@ export const AdvisorCard: React.FC<AdvisorCardProps> = ({
 };
 
 const styles = StyleSheet.create({
+  insightsCard: {
+    borderRadius: 16,
+    borderWidth: 1,
+    padding: 16,
+  },
+  insightsHeading: {
+    fontFamily: FONT.bold,
+    fontSize: 16,
+    fontWeight: '700',
+  },
+  insightItem: {
+    borderTopWidth: 1,
+    marginTop: 12,
+    paddingTop: 12,
+    gap: 4,
+  },
+  insightGroup: {
+    fontFamily: FONT.semiBold,
+    fontSize: 11,
+    fontWeight: '600',
+    textTransform: 'uppercase',
+    letterSpacing: 0.5,
+  },
   advisorCard: {
     borderRadius: 16,
     borderWidth: 1,

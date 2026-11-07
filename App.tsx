@@ -30,7 +30,7 @@ import { useAutoPortfolioScan } from './src/controllers/useAutoPortfolioScan';
 import { useFinancialProfile } from './src/controllers/useFinancialProfile';
 import { useFinancialIntelligence } from './src/controllers/useFinancialIntelligence';
 import { useFinancialGoals } from './src/controllers/useFinancialGoals';
-import { GoalWithProjection } from './src/models/financialGoals';
+import { useFinancialInsights } from './src/controllers/useFinancialInsights';
 import { accountService } from './src/services/db/accountService';
 import { resolveImagePayload, storageService } from './src/services/db/storageService';
 import {
@@ -237,6 +237,13 @@ function MainApp() {
     goals: financialGoals.goals,
     isLoadingProfile: financialProfile.isLoading,
   });
+  const financialInsights = useFinancialInsights({
+    roleBreakdown: financialIntelligence.roleBreakdown,
+    safeToSpend: financialIntelligence.safeToSpend,
+    financialPosition: financialIntelligence.financialPosition,
+    unclassifiedCount: financialIntelligence.unclassifiedCount,
+    goals: financialGoals.goalsWithProjections,
+  });
 
   // Avatar Picker
   const pickAvatar = async () => {
@@ -389,6 +396,7 @@ function MainApp() {
             isAiRecommendation={isAiRecommendation}
             isGeneratingAdvice={isGeneratingAdvice}
             onRefreshAdvisor={refreshAiAdvisor}
+            insights={financialInsights.homeInsights}
             recentTransactions={recentTransactions}
             safeToSpend={financialIntelligence.safeToSpend}
             financialPosition={financialIntelligence.financialPosition}

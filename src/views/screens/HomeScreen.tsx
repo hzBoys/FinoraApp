@@ -9,6 +9,7 @@ import {
   SafeToSpendResult,
 } from '../../models/financialIntelligence';
 import { GoalWithProjection, GoalsSummary } from '../../models/financialGoals';
+import { FinoraInsight } from '../../models/financialInsights';
 import { AdvisorCard } from '../components/cards/AdvisorCard';
 import { BalanceHeroCard } from '../components/cards/BalanceHeroCard';
 import { BudgetProgressCard } from '../components/cards/BudgetProgressCard';
@@ -33,6 +34,7 @@ type HomeScreenProps = {
   isAiRecommendation?: boolean;
   isGeneratingAdvice?: boolean;
   onRefreshAdvisor?: () => void;
+  insights?: readonly FinoraInsight[];
   recentTransactions: Tx[];
   safeToSpend?: SafeToSpendResult;
   financialPosition?: FinancialPositionResult;
@@ -70,6 +72,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   isAiRecommendation = false,
   isGeneratingAdvice = false,
   onRefreshAdvisor,
+  insights,
   recentTransactions,
   safeToSpend,
   financialPosition,
@@ -188,14 +191,20 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         categorySpendings={categorySpendings}
       />
 
-      {/* Smart Advisor */}
-      <Text style={[styles.sectionTitle, { color: colors.textSecondary }]}>Smart Advisor</Text>
-      <AdvisorCard
-        body={advisorRecommendation}
-        isAiGenerated={isAiRecommendation}
-        isRefreshingAi={isGeneratingAdvice}
-        onRefreshAi={onRefreshAdvisor}
-      />
+      {/* Finora Insights replaces this Home slot only when supplied. */}
+      {insights ? (
+        <AdvisorCard body="" insights={insights} />
+      ) : (
+        <>
+          <Text style={[styles.sectionTitle, { color: colors.textSecondary }]}>Smart Advisor</Text>
+          <AdvisorCard
+            body={advisorRecommendation}
+            isAiGenerated={isAiRecommendation}
+            isRefreshingAi={isGeneratingAdvice}
+            onRefreshAi={onRefreshAdvisor}
+          />
+        </>
+      )}
 
       {/* Transaksi Terbaru */}
       <Text style={[styles.sectionTitle, { color: colors.textSecondary }]}>Transaksi Terbaru</Text>
