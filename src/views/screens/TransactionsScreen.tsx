@@ -12,6 +12,7 @@ import { useThemeContext } from '../../context/ThemeContext';
 import { LAYOUT } from '../../constants/theme';
 import { FONT } from '../../constants/typography';
 import { FinancialRole, Tx } from '../../models/types';
+import { FinancialGoal } from '../../models/financialGoals';
 import { TransactionRowItem } from '../components/transactions/TransactionRowItem';
 import { CategoryIconBadge } from '../components/icons/CategoryIconBadge';
 import { DateRangeFilterModal, DateRangeValue } from '../components/modals/DateRangeFilterModal';
@@ -40,7 +41,13 @@ type TransactionsScreenProps = {
   totalIn: number;
   totalOut: number;
   onDeleteTransaction?: (tx: Tx) => void;
-  onUpdateTransactionRole?: (txId: string | number, role: FinancialRole) => Promise<boolean | void> | boolean | void;
+  onClassifyTransaction?: (tx: Tx) => void;
+  onUpdateTransactionRole?: (
+    txId: string | number,
+    role: FinancialRole,
+    goalId?: string | null
+  ) => Promise<boolean | void> | boolean | void;
+  goals?: FinancialGoal[];
   bottomSafeInset?: number;
 };
 
@@ -53,7 +60,9 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
   totalIn: _totalIn,
   totalOut: _totalOut,
   onDeleteTransaction,
+  onClassifyTransaction,
   onUpdateTransactionRole,
+  goals = [],
   bottomSafeInset = LAYOUT.bottomSafeHeight,
 }) => {
   const { colors } = useThemeContext();
@@ -275,28 +284,30 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
                 tx={tx}
                 isLast={i === dateFilteredTransactions.length - 1}
                 onDelete={onDeleteTransaction}
-                onClassify={(targetTx) => setClassifyingTx(targetTx)}
+                onClassify={onClassifyTransaction ?? ((targetTx) => setClassifyingTx(targetTx))}
               />
             ))}
           </View>
         )}
       </ScrollView>
 
-      {/* Classify Transaction Modal */}
-      <ClassifyTransactionModal
-        visible={!!classifyingTx}
-        transaction={classifyingTx}
-        onClose={() => setClassifyingTx(null)}
-        onSelectRole={async (tx, role) => {
-          if (!onUpdateTransactionRole || (await onUpdateTransactionRole(tx.id, role)) !== false) {
-            setClassifyingTx(null);
-          } else {
-            Alert.alert('Klasifikasi Gagal Disimpan', 'Coba lagi beberapa saat lagi.');
-          }
-        }}
-        bottomSafeInset={bottomSafeInset}
-      />
-
+      {/* Classify Transaction Modal (rendered if parent orchestration is not provided) */}
+      {!onClassifyTransaction && (
+        <ClassifyTransactionModal
+          visible={!!classifyingTx}
+          transaction={classifyingTx}
+          goals={goals}
+          onClose={() => setClassifyingTx(null)}
+          onSelectRole={async (tx, role, goalId) => {
+            if (!onUpdateTransactionRole || (await onUpdateTransactionRole(tx.id, role, goalId)) !== false) {
+              setClassifyingTx(null);
+            } else {
+              Alert.alert('Klasifikasi Gagal Disimpan', 'Coba lagi beberapa saat lagi.');
+            }
+          }}
+          bottomSafeInset={bottomSafeInset}
+        />
+      )}
       {/* Date Range Modal */}
       <DateRangeFilterModal
         visible={isDateFilterModalOpen}

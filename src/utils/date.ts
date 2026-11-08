@@ -108,6 +108,26 @@ export function formatPeriodKeyToLabel(periodKeyOrLabel?: string): string {
   }
   return periodKeyOrLabel;
 }
+const MONTH_TOKEN_MAP: Record<string, number> = {
+  jan: 0, januari: 0, january: 0,
+  feb: 1, februari: 1, february: 1,
+  mar: 2, maret: 2, march: 2,
+  apr: 3, april: 3,
+  mei: 4, may: 4,
+  jun: 5, juni: 5, june: 5,
+  jul: 6, juli: 6, july: 6,
+  agu: 7, agustus: 7, aug: 7, august: 7,
+  sep: 8, september: 8,
+  okt: 9, oktober: 9, oct: 9, october: 9,
+  nov: 10, november: 10,
+  des: 11, desember: 11, dec: 11, december: 11,
+};
+
+function resolveMonthToken(token?: string | null): number | null {
+  if (!token) return null;
+  const clean = token.toLowerCase().trim();
+  return MONTH_TOKEN_MAP[clean] !== undefined ? MONTH_TOKEN_MAP[clean] : null;
+}
 
 export function parseIsoOrDisplayDate(input: string): SelectedDateResult {
   if (!input) return getDeviceNow();
@@ -130,17 +150,41 @@ export function parseIsoOrDisplayDate(input: string): SelectedDateResult {
     return buildDateResult(y, m, d);
   }
 
-  // 2. Try parsing string like "27 Okt 2026" or "27 Okt"
-  const clean = input.toLowerCase();
-  const dayMatch = clean.match(/\b([1-9]|[12][0-9]|3[01])\b/);
+  // 2. Structured "DD Month YYYY" or "DD Month" (e.g. "05 Okt 2026", "15 Jan")
+  const clean = input.trim();
+  const dmyWords = clean.matchAll(/\b(0?[1-9]|[12][0-9]|3[01])\s+([a-zA-Z]+)(?:\s+(20\d\d))?\b/g);
+  for (const match of dmyWords) {
+    const mResolved = resolveMonthToken(match[2]);
+    if (mResolved !== null) {
+      const d = parseInt(match[1], 10);
+      const y = match[3] ? parseInt(match[3], 10) : new Date().getFullYear();
+      return buildDateResult(y, mResolved, d);
+    }
+  }
+
+  // 2b. Structured "Month DD, YYYY" (e.g. "Okt 05, 2026")
+  const mdyWords = clean.matchAll(/\b([a-zA-Z]+)\s+(0?[1-9]|[12][0-9]|3[01])(?:,?\s+(20\d\d))?\b/g);
+  for (const match of mdyWords) {
+    const mResolved = resolveMonthToken(match[1]);
+    if (mResolved !== null) {
+      const d = parseInt(match[2], 10);
+      const y = match[3] ? parseInt(match[3], 10) : new Date().getFullYear();
+      return buildDateResult(y, mResolved, d);
+    }
+  }
+
+  // Fallback: word-boundary search without substring contamination
+  const dayMatch = clean.match(/\b(0?[1-9]|[12][0-9]|3[01])\b/);
   const day = dayMatch ? parseInt(dayMatch[1], 10) : new Date().getDate();
 
   let monthIndex = new Date().getMonth();
-  SHORT_MONTHS.forEach((m, idx) => {
-    if (clean.includes(m.toLowerCase())) {
+  for (const [name, idx] of Object.entries(MONTH_TOKEN_MAP)) {
+    const re = new RegExp(`\\b${name}\\b`, 'i');
+    if (re.test(clean)) {
       monthIndex = idx;
+      break;
     }
-  });
+  }
 
   const yearMatch = clean.match(/\b(20\d\d)\b/);
   const year = yearMatch ? parseInt(yearMatch[1], 10) : new Date().getFullYear();

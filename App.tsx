@@ -489,7 +489,9 @@ function MainApp() {
             totalIn={filteredIn}
             totalOut={filteredOut}
             onDeleteTransaction={handleTransactionDeleted}
+            onClassifyTransaction={(targetTx) => setClassifyingTx(targetTx)}
             onUpdateTransactionRole={updateTransactionRole}
+            goals={financialGoals.goals}
             bottomSafeInset={insets.bottom}
           />
         </View>
