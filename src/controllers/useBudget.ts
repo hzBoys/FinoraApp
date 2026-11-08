@@ -2,8 +2,8 @@ import { useEffect, useMemo, useState } from 'react';
 import { BUDGET_CATS, INITIAL_BUDGET } from '../models/mockData';
 import { Budget, Tx } from '../models/types';
 import { budgetService } from '../services/db/budgetService';
+import { resolveEffectiveRole } from '../services/financialCalculationEngine';
 import { getCurrentPeriodKey, getPeriodKeyFromDate } from '../utils/date';
-
 export type CategoryLimits = Record<string, number>;
 
 const DEFAULT_ADVISOR_RATIOS: Record<string, number> = {
@@ -24,6 +24,95 @@ export function buildDefaultAdvisorLimits(total: number): CategoryLimits {
   };
 }
 
+export function isBudgetConsumptionTx(tx: Tx): boolean {
+  if (tx.income) return false;
+  if (tx.cat === 'Transfer') return false;
+
+  const role = resolveEffectiveRole(tx, tx.category_financial_role).role;
+  if (
+    role === 'transfer' ||
+    role === 'goal_contribution' ||
+    role === 'safety_contribution' ||
+    role === 'income'
+  ) {
+    return false;
+  }
+
+  // essential, flexible, debt (backward-compatible Tagihan/debt), and unknown outgoing are eligible
+  return true;
+}
+
+export type BudgetCalculationResult = {
+  categorySpendings: Array<{ key: string; label: string; budget: number; used: number; pct: number; type: string }>;
+  budgetedUsed: number;
+  unbudgetedUsed: number;
+  totalUsed: number;
+  totalPct: number;
+  totalRemaining: number;
+  overbudgetAmount: number;
+  unallocated: number;
+  nearLimitCategories: Array<{ key: string; label: string; budget: number; used: number; pct: number; type: string }>;
+};
+
+export function calculateBudgetSummary(
+  monthlyTransactions: Tx[],
+  totalAnggaran: number,
+  categoryLimits: CategoryLimits = {}
+): BudgetCalculationResult {
+  const monthlyConsumptionTransactions = monthlyTransactions.filter(isBudgetConsumptionTx);
+  const budgetedKeys = BUDGET_CATS.map((c) => c.key as string);
+
+  const categorySpendings = BUDGET_CATS.map((cat) => {
+    let catBudget = categoryLimits[cat.key];
+
+    if (catBudget === undefined) {
+      const ratio = DEFAULT_ADVISOR_RATIOS[cat.key] ?? 0.1;
+      catBudget = totalAnggaran > 0 ? Math.round(totalAnggaran * ratio) : 0;
+    }
+
+    const used = monthlyConsumptionTransactions
+      .filter((t) => t.cat === cat.key)
+      .reduce((sum, t) => sum + t.amount, 0);
+
+    const pct = catBudget > 0 ? Math.round((used / catBudget) * 100) : 0;
+
+    return {
+      ...cat,
+      budget: catBudget,
+      used,
+      pct,
+    };
+  });
+
+  const budgetedUsed = categorySpendings.reduce((sum, c) => sum + c.used, 0);
+
+  const unbudgetedUsed = monthlyConsumptionTransactions
+    .filter((t) => !budgetedKeys.includes(t.cat))
+    .reduce((sum, t) => sum + t.amount, 0);
+
+  const totalUsed = budgetedUsed + unbudgetedUsed;
+  const totalPct = totalAnggaran > 0 ? Math.round((totalUsed / totalAnggaran) * 100) : 0;
+  const totalRemaining = Math.max(0, totalAnggaran - totalUsed);
+  const overbudgetAmount = Math.max(0, totalUsed - totalAnggaran);
+  const unallocated = Math.max(
+    0,
+    totalAnggaran - categorySpendings.reduce((sum, c) => sum + c.budget, 0)
+  );
+
+  const nearLimitCategories = categorySpendings.filter((c) => c.budget > 0 && c.pct >= 75);
+
+  return {
+    categorySpendings,
+    budgetedUsed,
+    unbudgetedUsed,
+    totalUsed,
+    totalPct,
+    totalRemaining,
+    overbudgetAmount,
+    unallocated,
+    nearLimitCategories,
+  };
+}
 export function useBudget(transactions: Tx[], userId?: string | number) {
   const [budget, setBudget] = useState<Budget>(INITIAL_BUDGET);
   const [categoryLimits, setCategoryLimits] = useState<CategoryLimits>({});
@@ -55,47 +144,9 @@ export function useBudget(transactions: Tx[], userId?: string | number) {
     () => transactions.filter((t) => getPeriodKeyFromDate(t.date) === activePeriod),
     [transactions, activePeriod]
   );
-
-  const categorySpendings = useMemo(() => {
-    return BUDGET_CATS.map((cat) => {
-      let catBudget = categoryLimits[cat.key];
-
-      if (catBudget === undefined) {
-        const ratio = DEFAULT_ADVISOR_RATIOS[cat.key] ?? 0.1;
-        catBudget = budget.total_anggaran > 0 ? Math.round(budget.total_anggaran * ratio) : 0;
-      }
-
-      const used = monthlyTransactions
-        .filter((t) => !t.income && t.cat === cat.key)
-        .reduce((sum, t) => sum + t.amount, 0);
-
-      const pct = catBudget > 0 ? Math.round((used / catBudget) * 100) : 0;
-
-      return {
-        ...cat,
-        budget: catBudget,
-        used,
-        pct,
-      };
-    });
-  }, [monthlyTransactions, budget.total_anggaran, categoryLimits]);
-
-  const totalUsed = useMemo(
-    () => categorySpendings.reduce((sum, c) => sum + c.used, 0),
-    [categorySpendings]
-  );
-
-  const totalPct =
-    budget.total_anggaran > 0 ? Math.round((totalUsed / budget.total_anggaran) * 100) : 0;
-  const totalRemaining = Math.max(0, budget.total_anggaran - totalUsed);
-  const unallocated = Math.max(
-    0,
-    budget.total_anggaran - categorySpendings.reduce((sum, c) => sum + c.budget, 0)
-  );
-
-  const nearLimitCategories = useMemo(
-    () => categorySpendings.filter((c) => c.budget > 0 && c.pct >= 75),
-    [categorySpendings]
+  const summary = useMemo(
+    () => calculateBudgetSummary(monthlyTransactions, budget.total_anggaran, categoryLimits),
+    [monthlyTransactions, budget.total_anggaran, categoryLimits]
   );
 
   const setBudgetLimit = async (total: number, customLimits?: CategoryLimits) => {
@@ -127,12 +178,15 @@ export function useBudget(transactions: Tx[], userId?: string | number) {
   return {
     budget,
     categoryLimits,
-    categorySpendings,
-    totalUsed,
-    totalPct,
-    totalRemaining,
-    unallocated,
-    nearLimitCategories,
+    categorySpendings: summary.categorySpendings,
+    budgetedUsed: summary.budgetedUsed,
+    unbudgetedUsed: summary.unbudgetedUsed,
+    totalUsed: summary.totalUsed,
+    totalPct: summary.totalPct,
+    totalRemaining: summary.totalRemaining,
+    overbudgetAmount: summary.overbudgetAmount,
+    unallocated: summary.unallocated,
+    nearLimitCategories: summary.nearLimitCategories,
     setBudgetLimit,
   };
 }

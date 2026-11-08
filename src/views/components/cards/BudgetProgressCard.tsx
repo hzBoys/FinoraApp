@@ -18,6 +18,8 @@ type BudgetProgressCardProps = {
   totalPct: number;
   totalRemaining: number;
   categorySpendings: CategorySpending[];
+  unbudgetedUsed?: number;
+  overbudgetAmount?: number;
 };
 
 export const BudgetProgressCard: React.FC<BudgetProgressCardProps> = ({
@@ -26,6 +28,8 @@ export const BudgetProgressCard: React.FC<BudgetProgressCardProps> = ({
   totalPct,
   totalRemaining,
   categorySpendings,
+  unbudgetedUsed = 0,
+  overbudgetAmount = 0,
 }) => {
   const { colors } = useThemeContext();
 
@@ -59,7 +63,9 @@ export const BudgetProgressCard: React.FC<BudgetProgressCardProps> = ({
       </View>
       <Text style={[styles.budgetRemaining, { color: colors.textSecondary }]}>
         {totalBudget > 0
-          ? `Sisa Rp${totalRemaining.toLocaleString('id-ID')} dari Rp${totalBudget.toLocaleString('id-ID')}`
+          ? overbudgetAmount > 0
+            ? `Melebihi anggaran Rp${overbudgetAmount.toLocaleString('id-ID')} (${totalPct}% terpakai)`
+            : `Sisa Rp${totalRemaining.toLocaleString('id-ID')} dari Rp${totalBudget.toLocaleString('id-ID')}`
           : 'Belum ada batas anggaran bulanan yang ditentukan'}
       </Text>
       <View style={[styles.divider, { backgroundColor: colors.border }]} />
@@ -84,6 +90,27 @@ export const BudgetProgressCard: React.FC<BudgetProgressCardProps> = ({
           </View>
         </View>
       ))}
+      {unbudgetedUsed > 0 && (
+        <View style={styles.catRow}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+            <CategoryIconBadge categoryOrType="Semua" size={28} iconSize={14} borderRadius={8} />
+            <View>
+              <Text style={[styles.catLabel, { color: colors.textPrimary }]}>Pengeluaran di Luar Pos</Text>
+              <Text style={{ fontFamily: FONT.regular, fontSize: 11, color: colors.textMuted }}>
+                Belanja tanpa pos anggaran
+              </Text>
+            </View>
+          </View>
+          <View style={styles.catRight}>
+            <Text style={[styles.catAmount, { color: colors.textSecondary }]}>
+              Rp{unbudgetedUsed.toLocaleString('id-ID')}
+            </Text>
+            <Text style={[styles.catPct, { color: colors.textMuted, fontSize: 11 }]}>
+              Di luar pos
+            </Text>
+          </View>
+        </View>
+      )}
     </View>
   );
 };

@@ -219,9 +219,12 @@ function MainApp() {
     budget,
     categorySpendings,
     categoryLimits,
+    budgetedUsed,
+    unbudgetedUsed,
     totalUsed,
     totalPct,
     totalRemaining,
+    overbudgetAmount,
     unallocated,
     nearLimitCategories,
     setBudgetLimit,
@@ -442,6 +445,8 @@ function MainApp() {
             totalPct={totalPct}
             totalRemaining={totalRemaining}
             categorySpendings={categorySpendings}
+            unbudgetedUsed={unbudgetedUsed}
+            overbudgetAmount={overbudgetAmount}
             assistantState={assistantState}
             onPressAssistantCta={handleAssistantCta}
             recentTransactions={recentTransactions}
@@ -506,6 +511,8 @@ function MainApp() {
             unallocated={unallocated}
             categorySpendings={categorySpendings}
             nearLimitCategories={nearLimitCategories}
+            unbudgetedUsed={unbudgetedUsed}
+            overbudgetAmount={overbudgetAmount}
             onOpenSetBudget={() => setIsSetBudgetOpen(true)}
             bottomSafeInset={insets.bottom}
           />

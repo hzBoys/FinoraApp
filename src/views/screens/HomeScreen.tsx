@@ -34,6 +34,8 @@ type HomeScreenProps = {
   totalPct: number;
   totalRemaining: number;
   categorySpendings: { key: string; label: string; budget: number; used: number; pct: number }[];
+  unbudgetedUsed?: number;
+  overbudgetAmount?: number;
   insights?: readonly FinoraInsight[];
   assistantState?: FinoraAssistantState;
   onPressAssistantCta?: (action: AssistantCtaAction) => void;
@@ -70,6 +72,8 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   totalPct,
   totalRemaining,
   categorySpendings,
+  unbudgetedUsed = 0,
+  overbudgetAmount = 0,
   insights,
   assistantState,
   onPressAssistantCta,
@@ -189,6 +193,8 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         totalPct={totalPct}
         totalRemaining={totalRemaining}
         categorySpendings={categorySpendings}
+        unbudgetedUsed={unbudgetedUsed}
+        overbudgetAmount={overbudgetAmount}
       />
 
       {/* Finora Assistant Card (Legacy 60/20/20 decommissioned from Home) */}

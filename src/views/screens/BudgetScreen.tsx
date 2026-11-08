@@ -24,6 +24,8 @@ type BudgetScreenProps = {
   unallocated: number;
   categorySpendings: BudgetCategoryItem[];
   nearLimitCategories: BudgetCategoryItem[];
+  unbudgetedUsed?: number;
+  overbudgetAmount?: number;
   onOpenSetBudget?: () => void;
   bottomSafeInset?: number;
 };
@@ -37,6 +39,8 @@ export const BudgetScreen: React.FC<BudgetScreenProps> = ({
   unallocated,
   categorySpendings,
   nearLimitCategories,
+  unbudgetedUsed = 0,
+  overbudgetAmount = 0,
   onOpenSetBudget,
   bottomSafeInset = LAYOUT.bottomSafeHeight,
 }) => {
@@ -90,9 +94,16 @@ export const BudgetScreen: React.FC<BudgetScreenProps> = ({
               <Text style={[styles.pctBadgeText, { color: colors.textOnDark }]}>{totalPct}%</Text>
             </View>
             <View style={{ alignItems: 'flex-end' }}>
-              <Text style={[styles.summaryUsedLabel, { color: colors.textOnDarkDim }]}>Sisa</Text>
-              <Text style={[styles.summarySisa, { color: colors.textOnDark }]}>
-                Rp{totalRemaining.toLocaleString('id-ID')}
+              <Text style={[styles.summaryUsedLabel, { color: colors.textOnDarkDim }]}>
+                {overbudgetAmount > 0 ? 'Kelebihan' : 'Sisa'}
+              </Text>
+              <Text
+                style={[
+                  styles.summarySisa,
+                  { color: overbudgetAmount > 0 ? '#FF8A80' : colors.textOnDark },
+                ]}
+              >
+                Rp{(overbudgetAmount > 0 ? overbudgetAmount : totalRemaining).toLocaleString('id-ID')}
               </Text>
             </View>
           </View>
@@ -152,6 +163,42 @@ export const BudgetScreen: React.FC<BudgetScreenProps> = ({
             </View>
           );
         })}
+        {unbudgetedUsed > 0 && (
+          <View
+            style={[
+              styles.catItem,
+              categorySpendings.length > 0 && [
+                styles.catBorder,
+                { borderTopWidth: 1, borderTopColor: colors.border, paddingTop: 12 },
+              ],
+            ]}
+          >
+            <View style={styles.catHeader}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                <CategoryIconBadge categoryOrType="Semua" size={28} iconSize={14} borderRadius={8} />
+                <View>
+                  <Text style={[styles.catLabel, { color: colors.textPrimary }]}>
+                    Pengeluaran di Luar Pos
+                  </Text>
+                  <Text style={{ fontFamily: FONT.regular, fontSize: 11, color: colors.textMuted }}>
+                    Belanja tanpa pos anggaran
+                  </Text>
+                </View>
+              </View>
+              <Text style={[styles.catPct, { color: colors.textMuted, fontSize: 12, fontFamily: FONT.medium }]}>
+                Di luar pos
+              </Text>
+            </View>
+            <View style={styles.catAmounts}>
+              <Text style={[styles.catUsed, { color: colors.textPrimary }]}>
+                Rp{unbudgetedUsed.toLocaleString('id-ID')}
+              </Text>
+              <Text style={[styles.catBudget, { color: colors.textMuted }]}>
+                mengurangi total sisa anggaran
+              </Text>
+            </View>
+          </View>
+        )}
       </View>
 
       {/* Belum Dialokasikan */}
