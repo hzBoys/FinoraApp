@@ -17,7 +17,7 @@ import { useThemeContext } from '../../../context/ThemeContext';
 import { LAYOUT } from '../../../constants/theme';
 import { FONT } from '../../../constants/typography';
 import { Account, AccountType } from '../../../models/types';
-import { OCRBalanceResult } from '../../../services/ai/geminiPortfolioService';
+import { OCRBalanceResult } from '../../../services/ocrService';
 import { AutoPortfolioMode, AutoPortfolioStep } from '../../../controllers/useAutoPortfolioScan';
 import { formatRupiahInput, parseRupiahInput } from '../../../utils/currency';
 import { CategoryIconBadge } from '../icons/CategoryIconBadge';
@@ -312,7 +312,7 @@ export const AutoPortfolioModal: React.FC<AutoPortfolioModalProps> = ({
                 <Image source={{ uri: imageUri }} style={styles.previewImageSmall} />
               ) : null}
               <Text style={[styles.processingTitle, { color: colors.isDark ? '#FFFFFF' : colors.primary }]}>
-                Mengekstrak Saldo via Gemini AI...
+                Mengekstrak Saldo via AI...
               </Text>
               <Text style={[styles.processingSub, { color: colors.textSecondary }]}>
                 Mengenali penyedia akun (Bank / E-Wallet / Investasi) dan membaca nominal saldo utama

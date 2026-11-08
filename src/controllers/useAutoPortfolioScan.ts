@@ -3,11 +3,11 @@ import { Alert } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
 import { Account, AccountType } from '../models/types';
 import { validateReceiptFile } from './services/magicReceiptService';
-import { isGeminiConfigured } from '../services/ai/geminiClient';
 import {
-  extractBalanceWithGemini,
   OCRBalanceResult,
-} from '../services/ai/geminiPortfolioService';
+  processPortfolioWithOCR,
+} from '../services/ocrService';
+import { isSupabaseConfigured } from '../services/supabase';
 import { resolveImagePayload, storageService } from '../services/db/storageService';
 import { scanService } from '../services/db/scanService';
 
@@ -100,7 +100,7 @@ export function useAutoPortfolioScan(
         return;
       }
 
-      if (!isGeminiConfigured()) {
+      if (!isSupabaseConfigured) {
         if (!isRemoteUser) {
           clearProgressTimer();
           setOcrProgress(100);
@@ -109,11 +109,11 @@ export function useAutoPortfolioScan(
           setStep('review');
           return;
         }
-        throw new Error('Konfigurasi EXPO_PUBLIC_GEMINI_API_KEYS belum tersedia di file .env.');
+        throw new Error('Layanan OCR server belum terkonfigurasi.');
       }
 
       const [ocrOutcome, uploadOutcome] = await Promise.allSettled([
-        extractBalanceWithGemini(imagePayload.base64, imagePayload.mimeType),
+        processPortfolioWithOCR(imagePayload.base64, imagePayload.mimeType),
         isRemoteUser
           ? storageService.uploadReceiptImage(
               userId as string,

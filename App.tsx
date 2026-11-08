@@ -1,5 +1,5 @@
 import { StatusBar } from 'expo-status-bar';
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -31,6 +31,9 @@ import { useFinancialProfile } from './src/controllers/useFinancialProfile';
 import { useFinancialIntelligence } from './src/controllers/useFinancialIntelligence';
 import { useFinancialGoals } from './src/controllers/useFinancialGoals';
 import { useFinancialInsights } from './src/controllers/useFinancialInsights';
+import { useFinancialAssistant } from './src/controllers/useFinancialAssistant';
+import { AssistantCtaAction } from './src/models/financialAssistant';
+import { buildFinancialInsightFacts } from './src/services/financialInsightFacts';
 import { accountService } from './src/services/db/accountService';
 import { resolveImagePayload, storageService } from './src/services/db/storageService';
 import {
@@ -221,11 +224,7 @@ function MainApp() {
     totalRemaining,
     unallocated,
     nearLimitCategories,
-    advisorRecommendationText,
-    isAiRecommendation,
-    isGeneratingAdvice,
     setBudgetLimit,
-    refreshAiAdvisor,
   } = useBudget(transactions, currentUser.id);
 
   const financialIntelligence = useFinancialIntelligence({
@@ -244,6 +243,57 @@ function MainApp() {
     unclassifiedCount: financialIntelligence.unclassifiedCount,
     goals: financialGoals.goalsWithProjections,
   });
+
+  const financialInsightFacts = useMemo(
+    () =>
+      buildFinancialInsightFacts({
+        periodKey: financialIntelligence.roleBreakdown.periodKey,
+        safeToSpend: financialIntelligence.safeToSpend,
+        financialPosition: financialIntelligence.financialPosition,
+        unclassifiedCount: financialIntelligence.unclassifiedCount,
+        goals: financialGoals.goalsWithProjections,
+      }),
+    [
+      financialIntelligence.roleBreakdown,
+      financialIntelligence.safeToSpend,
+      financialIntelligence.financialPosition,
+      financialIntelligence.unclassifiedCount,
+      financialGoals.goalsWithProjections,
+    ]
+  );
+
+  const assistantState = useFinancialAssistant({
+    insights: financialInsights.homeInsights,
+    facts: financialInsightFacts,
+    profileIncomplete:
+      financialIntelligence.safeToSpend.status === 'incomplete_profile',
+    unclassifiedTxCount: financialIntelligence.unclassifiedCount,
+  });
+
+  const handleAssistantCta = useCallback(
+    (action: AssistantCtaAction) => {
+      switch (action) {
+        case 'NAVIGATE_PROFILE':
+          setIsFinancialProfileOpen(true);
+          break;
+        case 'NAVIGATE_CLASSIFY':
+          setActiveCat('Perlu Klasifikasi');
+          handleSelectTab('transactions');
+          break;
+        case 'VIEW_STS_BREAKDOWN':
+          setIsOverviewModalOpen(true);
+          break;
+        case 'VIEW_TRANSACTIONS':
+          handleSelectTab('transactions');
+          break;
+        case 'NAVIGATE_GOALS':
+          setIsGoalsAddMode(false);
+          setIsGoalsModalOpen(true);
+          break;
+      }
+    },
+    [handleSelectTab, setActiveCat]
+  );
 
   // Avatar Picker
   const pickAvatar = async () => {
@@ -392,11 +442,8 @@ function MainApp() {
             totalPct={totalPct}
             totalRemaining={totalRemaining}
             categorySpendings={categorySpendings}
-            advisorRecommendation={advisorRecommendationText}
-            isAiRecommendation={isAiRecommendation}
-            isGeneratingAdvice={isGeneratingAdvice}
-            onRefreshAdvisor={refreshAiAdvisor}
-            insights={financialInsights.homeInsights}
+            assistantState={assistantState}
+            onPressAssistantCta={handleAssistantCta}
             recentTransactions={recentTransactions}
             safeToSpend={financialIntelligence.safeToSpend}
             financialPosition={financialIntelligence.financialPosition}
@@ -457,10 +504,6 @@ function MainApp() {
             unallocated={unallocated}
             categorySpendings={categorySpendings}
             nearLimitCategories={nearLimitCategories}
-            advisorRecommendation={advisorRecommendationText}
-            isAiRecommendation={isAiRecommendation}
-            isGeneratingAdvice={isGeneratingAdvice}
-            onRefreshAdvisor={refreshAiAdvisor}
             onOpenSetBudget={() => setIsSetBudgetOpen(true)}
             bottomSafeInset={insets.bottom}
           />

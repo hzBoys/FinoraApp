@@ -10,7 +10,11 @@ import {
 } from '../../models/financialIntelligence';
 import { GoalWithProjection, GoalsSummary } from '../../models/financialGoals';
 import { FinoraInsight } from '../../models/financialInsights';
-import { AdvisorCard } from '../components/cards/AdvisorCard';
+import {
+  AssistantCtaAction,
+  FinoraAssistantState,
+} from '../../models/financialAssistant';
+import { FinoraAssistantCard } from '../components/cards/FinoraAssistantCard';
 import { BalanceHeroCard } from '../components/cards/BalanceHeroCard';
 import { BudgetProgressCard } from '../components/cards/BudgetProgressCard';
 import { CashFlowCard } from '../components/cards/CashFlowCard';
@@ -30,11 +34,9 @@ type HomeScreenProps = {
   totalPct: number;
   totalRemaining: number;
   categorySpendings: { key: string; label: string; budget: number; used: number; pct: number }[];
-  advisorRecommendation: string;
-  isAiRecommendation?: boolean;
-  isGeneratingAdvice?: boolean;
-  onRefreshAdvisor?: () => void;
   insights?: readonly FinoraInsight[];
+  assistantState?: FinoraAssistantState;
+  onPressAssistantCta?: (action: AssistantCtaAction) => void;
   recentTransactions: Tx[];
   safeToSpend?: SafeToSpendResult;
   financialPosition?: FinancialPositionResult;
@@ -68,11 +70,9 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   totalPct,
   totalRemaining,
   categorySpendings,
-  advisorRecommendation,
-  isAiRecommendation = false,
-  isGeneratingAdvice = false,
-  onRefreshAdvisor,
   insights,
+  assistantState,
+  onPressAssistantCta,
   recentTransactions,
   safeToSpend,
   financialPosition,
@@ -191,17 +191,19 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         categorySpendings={categorySpendings}
       />
 
-      {/* Finora Insights replaces this Home slot only when supplied. */}
-      {insights ? (
-        <AdvisorCard body="" insights={insights} />
-      ) : (
+      {/* Finora Assistant Card (Legacy 60/20/20 decommissioned from Home) */}
+      {assistantState?.presentation && (
         <>
-          <Text style={[styles.sectionTitle, { color: colors.textSecondary }]}>Smart Advisor</Text>
-          <AdvisorCard
-            body={advisorRecommendation}
-            isAiGenerated={isAiRecommendation}
-            isRefreshingAi={isGeneratingAdvice}
-            onRefreshAi={onRefreshAdvisor}
+          <Text style={[styles.sectionTitle, { color: colors.textSecondary }]}>
+            Finora Assistant
+          </Text>
+          <FinoraAssistantCard
+            assistantState={assistantState}
+            onAction={onPressAssistantCta}
+            onCompleteProfile={() => onPressCompleteFinancialProfile?.()}
+            onClassifyTransactions={onPressClassifyTransactions}
+            onManageGoals={onPressManageGoals}
+            onWhySafeToSpend={onPressWhySafeToSpend}
           />
         </>
       )}

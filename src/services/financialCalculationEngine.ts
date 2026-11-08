@@ -2,7 +2,7 @@
  * Financial Calculation Engine (P0.2)
  *
  * Pure, deterministic, side-effect-free functions.
- * No Gemini, no thresholds, no status labels — only metric primitives.
+ * No LLM, no thresholds, no status labels — only metric primitives.
  *
  * Rules:
  * - null input → null output (never coerce to 0 silently)

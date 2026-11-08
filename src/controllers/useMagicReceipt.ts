@@ -7,10 +7,8 @@ import {
   OCRReceiptResult,
   validateReceiptFile,
 } from './services/magicReceiptService';
-import {
-  extractReceiptWithGemini,
-  isGeminiConfigured,
-} from '../services/ai/geminiReceiptService';
+import { processReceiptWithOCR } from '../services/ocrService';
+import { isSupabaseConfigured } from '../services/supabase';
 import { resolveImagePayload, storageService } from '../services/db/storageService';
 import { scanService } from '../services/db/scanService';
 
@@ -90,8 +88,8 @@ export function useMagicReceipt(
         return;
       }
 
-      // Offline Demo Account fallback ONLY if Gemini keys are not configured
-      if (!isGeminiConfigured()) {
+      // Offline Demo Account fallback if Supabase server is not configured
+      if (!isSupabaseConfigured) {
         if (!isRemoteUser) {
           clearProgressTimer();
           setOcrProgress(100);
@@ -99,12 +97,12 @@ export function useMagicReceipt(
           setStep('review');
           return;
         }
-        throw new Error('Konfigurasi EXPO_PUBLIC_GEMINI_API_KEYS belum tersedia di file .env.');
+        throw new Error('Layanan OCR server belum terkonfigurasi.');
       }
 
-      // Run Gemini OCR (Round-Robin 14 Keys) + Cloud Storage upload in parallel for < 3s latency
+      // Run server-side OCR + Cloud Storage upload in parallel for < 3s latency
       const [ocrOutcome, uploadOutcome] = await Promise.allSettled([
-        extractReceiptWithGemini(imagePayload.base64, imagePayload.mimeType),
+        processReceiptWithOCR(imagePayload.base64, imagePayload.mimeType),
         isRemoteUser
           ? storageService.uploadReceiptImage(userId as string, imagePayload.base64, imagePayload.mimeType)
           : Promise.resolve(null),

@@ -1,5 +1,5 @@
-// Supabase Edge Function: ai-smart-advisor (SD-AI-02 SmartAdvisorEngine)
-// Deterministic 60/20/20 budget metrics -> Personalized Gemini 3.5 Flash-Lite advice
+// Supabase Edge Function: ai-smart-advisor
+// Finora Assistant P4 grounded narrative + legacy 60/20/20 fallback
 // Runtime: Deno (Supabase Edge Functions)
 // Secrets required on Supabase Dashboard: GEMINI_API_KEYS, GEMINI_MODEL
 
@@ -18,12 +18,25 @@ const corsHeaders = {
 
 let advisorRoundRobinCursor = 0;
 
-const ADVISOR_SCHEMA = {
+const LEGACY_ADVISOR_SCHEMA = {
   type: 'object',
   properties: {
     isi_saran: { type: 'string' },
   },
   required: ['isi_saran'],
+};
+
+const P4_ADVISOR_SCHEMA = {
+  type: 'object',
+  properties: {
+    echoed_insight_id: { type: 'string' },
+    natural_explanation: { type: 'string' },
+    echoed_evidence_ids: {
+      type: 'array',
+      items: { type: 'string' },
+    },
+  },
+  required: ['echoed_insight_id', 'natural_explanation', 'echoed_evidence_ids'],
 };
 
 Deno.serve(async (req: Request) => {
@@ -41,16 +54,6 @@ Deno.serve(async (req: Request) => {
     }
 
     const body = await req.json();
-    const {
-      periode = '',
-      total_income = 0,
-      total_expense = 0,
-      pct_kebutuhan = 0,
-      pct_gaya_hidup = 0,
-      pct_tabungan = 0,
-      lifestyle_reduction_needed = 0,
-      top_categories = '',
-    } = body || {};
 
     const keys = (Deno.env.get('GEMINI_API_KEYS') || '')
       .split(',')
@@ -69,14 +72,90 @@ Deno.serve(async (req: Request) => {
     advisorRoundRobinCursor = (startIdx + 1) % keys.length;
     const startedAt = Date.now();
 
-    const prompt = [
-      `Periode: ${periode}`,
-      `Pemasukan: Rp${Number(total_income).toLocaleString('id-ID')}, Pengeluaran: Rp${Number(total_expense).toLocaleString('id-ID')}`,
-      `Rasio 60/20/20 -> Kebutuhan: ${pct_kebutuhan}%, Gaya Hidup: ${pct_gaya_hidup}%, Tabungan: ${pct_tabungan}%`,
-      `Pengurangan Gaya Hidup Diperlukan: Rp${Number(lifestyle_reduction_needed).toLocaleString('id-ID')}`,
-      `Kategori Terbesar: ${top_categories}`,
-      'Berikan isi_saran keuangan personal 2-3 kalimat ringkas dalam Bahasa Indonesia tanpa mengubah angka Rupiah di atas.',
-    ].join('\n');
+    const isP4 = body?.version === 'p4';
+
+    let systemInstruction = '';
+    let prompt = '';
+    let schema: Record<string, unknown> = LEGACY_ADVISOR_SCHEMA;
+    let allowedEvidenceIds: string[] = [];
+
+    if (isP4) {
+      const context = body.context || {};
+      const insightId = String(body.insight_id || context.insightId || context.insight_id || '').trim();
+      allowedEvidenceIds = Array.isArray(context.allowedEvidence)
+        ? context.allowedEvidence.map((e: any) => String(e?.id || '')).filter(Boolean)
+        : [];
+
+      systemInstruction = [
+        'Anda adalah Finora Assistant, asisten kecerdasan finansial personal dalam aplikasi Finora.',
+        'Tugas Anda memberikan penjelasan ringkas 2-3 kalimat dalam Bahasa Indonesia yang ramah, profesional, dan empatik mengapa fakta finansial pengguna ini penting.',
+        'ATURAN MUTLAK:',
+        '1. HANYA gunakan angka dan fakta yang diberikan dalam prompt. JANGAN mengarang angka baru.',
+        '2. JANGAN memberikan rekomendasi investasi, saham, kripto, atau produk keuangan pihak ketiga.',
+        '3. JANGAN memberikan instruksi tombol CTA (CTA ditangani sistem).',
+        '4. Cantumkan ID bukti yang Anda gunakan dalam field echoed_evidence_ids (hanya dari allowedEvidence yang diberikan).',
+        '5. Salin nilai insight_id yang diberikan secara persis ke dalam field echoed_insight_id. JANGAN mengubah atau mengosongkan nilai ini.',
+        '6. Kembalikan respons dalam format JSON valid sesuai schema.',
+      ].join('\n');
+
+      const evidenceSummary = Array.isArray(context.allowedEvidence)
+        ? context.allowedEvidence
+            .map((e: any) => `- [${e.id}] ${e.label}: ${e.formattedValue}`)
+            .join('\n')
+        : '';
+
+      prompt = [
+        `ID Insight (wajib disalin persis ke echoed_insight_id): ${insightId}`,
+        `Judul Fakta: ${context.headline || ''}`,
+        `Tipe: ${context.insightType || ''} (${context.insightGroup || ''})`,
+        `Periode: ${context.periodKey || ''}`,
+        `Metrik Utama: ${context.keyMetric?.label || ''} = ${context.keyMetric?.formattedValue || context.keyMetric?.rawValue || context.keyMetric?.count || '-'}`,
+        context.supportingFacts?.safeToSpendShortfall != null
+          ? `Defisit Safe-to-Spend: Rp${Number(context.supportingFacts.safeToSpendShortfall).toLocaleString('id-ID')}`
+          : '',
+        context.supportingFacts?.netCashFlow != null
+          ? `Arus Kas Bersih: Rp${Number(context.supportingFacts.netCashFlow).toLocaleString('id-ID')} (${context.supportingFacts.cashFlowStatus || ''})`
+          : '',
+        context.supportingFacts?.unclassifiedCount != null
+          ? `Transaksi Belum Terklasifikasi: ${context.supportingFacts.unclassifiedCount}`
+          : '',
+        context.supportingFacts?.goalInfo
+          ? `Target Info: ${context.supportingFacts.goalInfo.categoryGeneric || ''}, Status: ${context.supportingFacts.goalInfo.deadlineStatus || ''}`
+          : '',
+        'Daftar Bukti yang Diizinkan (allowedEvidence):',
+        evidenceSummary,
+        `Susun natural_explanation 2-3 kalimat empatik dalam Bahasa Indonesia menjelaskan mengapa kondisi ini penting, sebutkan id bukti di echoed_evidence_ids, dan sertakan echoed_insight_id persis "${insightId}".`,
+      ]
+        .filter(Boolean)
+        .join('\n');
+
+      schema = P4_ADVISOR_SCHEMA;
+    } else {
+      const {
+        periode = '',
+        total_income = 0,
+        total_expense = 0,
+        pct_kebutuhan = 0,
+        pct_gaya_hidup = 0,
+        pct_tabungan = 0,
+        lifestyle_reduction_needed = 0,
+        top_categories = '',
+      } = body || {};
+
+      systemInstruction =
+        'Anda adalah Finora Smart Advisor berbasis rasio 60/20/20. Susun saran keuangan personal 2-3 kalimat dalam Bahasa Indonesia menggunakan angka deterministik yang diberikan.';
+
+      prompt = [
+        `Periode: ${periode}`,
+        `Pemasukan: Rp${Number(total_income).toLocaleString('id-ID')}, Pengeluaran: Rp${Number(total_expense).toLocaleString('id-ID')}`,
+        `Rasio 60/20/20 -> Kebutuhan: ${pct_kebutuhan}%, Gaya Hidup: ${pct_gaya_hidup}%, Tabungan: ${pct_tabungan}%`,
+        `Pengurangan Gaya Hidup Diperlukan: Rp${Number(lifestyle_reduction_needed).toLocaleString('id-ID')}`,
+        `Kategori Terbesar: ${top_categories}`,
+        'Berikan isi_saran keuangan personal 2-3 kalimat ringkas dalam Bahasa Indonesia tanpa mengubah angka Rupiah di atas.',
+      ].join('\n');
+
+      schema = LEGACY_ADVISOR_SCHEMA;
+    }
 
     let lastStatus = 500;
     let lastErr = 'All Gemini keys failed';
@@ -93,8 +172,7 @@ Deno.serve(async (req: Request) => {
         body: JSON.stringify({
           model,
           store: false,
-          system_instruction:
-            'Anda adalah Finora Smart Advisor berbasis rasio 60/20/20. Susun saran keuangan personal 2-3 kalimat dalam Bahasa Indonesia menggunakan angka deterministik yang diberikan.',
+          system_instruction: systemInstruction,
           input: [{ type: 'text', text: prompt }],
           generation_config: {
             thinking_level: 'minimal',
@@ -103,7 +181,7 @@ Deno.serve(async (req: Request) => {
           response_format: {
             type: 'text',
             mime_type: 'application/json',
-            schema: ADVISOR_SCHEMA,
+            schema,
           },
         }),
       });
@@ -127,9 +205,24 @@ Deno.serve(async (req: Request) => {
           .map((c: any) => c.text)
           .join('') || '';
 
+      const parsed = JSON.parse(text);
+
+      let sanitizedResult: any = parsed;
+      if (isP4) {
+        const echoedIds: string[] = Array.isArray(parsed?.echoed_evidence_ids)
+          ? parsed.echoed_evidence_ids.filter((id: string) => allowedEvidenceIds.includes(id))
+          : [];
+
+        sanitizedResult = {
+          echoed_insight_id: String(parsed?.echoed_insight_id || '').trim(),
+          natural_explanation: String(parsed?.natural_explanation || '').trim(),
+          echoed_evidence_ids: echoedIds,
+        };
+      }
+
       return new Response(
         JSON.stringify({
-          result: JSON.parse(text),
+          result: sanitizedResult,
           processing_time_ms: Date.now() - startedAt,
           key_index_used: idx + 1,
           model,
