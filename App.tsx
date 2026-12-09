@@ -632,7 +632,8 @@ function MainApp() {
           currentProfile={financialProfile.profile}
           isSaving={financialProfile.isLoading}
           onSaveStep={async (updates) => {
-            await financialProfile.saveProfile(updates);
+            const saved = await financialProfile.saveProfile(updates);
+            if (!saved) throw new Error('Profil tidak tersimpan. Periksa sesi dan koneksi.');
           }}
           onClose={() => setIsFinancialProfileOpen(false)}
           bottomSafeInset={insets.bottom}

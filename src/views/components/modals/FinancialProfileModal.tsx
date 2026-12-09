@@ -8,6 +8,7 @@
 
 import React, { useState } from 'react';
 import {
+  Alert,
   KeyboardAvoidingView,
   Modal,
   Platform,
@@ -141,17 +142,21 @@ export const FinancialProfileModal: React.FC<FinancialProfileModalProps> = ({
   const handleSaveStep1 = async () => {
     setError('');
     const income = parseRupiahInput(incomeStr);
-    if (income <= 0) {
+    if (!Number.isFinite(income) || income <= 0) {
       setError('Masukkan pendapatan bulanan yang valid.');
       return;
     }
-    await onSaveStep({
-      employment_status: employmentStatus,
-      monthly_income: income,
-      income_stability: incomeStability,
-      profile_step_completed: 1,
-    });
-    setActiveStep(2);
+    try {
+      await onSaveStep({
+        employment_status: employmentStatus,
+        monthly_income: income,
+        income_stability: incomeStability,
+        profile_step_completed: 1,
+      });
+      setActiveStep(2);
+    } catch (err) {
+      Alert.alert('Gagal menyimpan profil', err instanceof Error ? err.message : 'Silakan coba lagi.');
+    }
   };
 
   const handleSaveStep2 = async () => {

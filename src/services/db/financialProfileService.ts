@@ -169,16 +169,11 @@ export const financialProfileService = {
         .select()
         .single();
 
-      if (error) {
-        console.warn('financialProfileService.upsertProfile:', error.message);
-        return null;
-      }
-
-      if (!data) return null;
+      if (error) throw new Error(`Kode ${error.code}: ${error.message}`);
+      if (!data) throw new Error('Server tidak mengembalikan profil tersimpan.');
       return rowToProfile(data as FinancialProfileRow);
     } catch (err) {
-      console.warn('financialProfileService.upsertProfile exception:', err);
-      return null;
+      throw err;
     }
   },
 
