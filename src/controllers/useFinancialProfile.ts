@@ -74,9 +74,32 @@ export function useFinancialProfile(userId?: string | number): UseFinancialProfi
       const stepCompleted = financialProfileService.computeStepCompleted(merged);
       const updatesWithStep = { ...updates, profile_step_completed: stepCompleted };
 
-      const updated = await financialProfileService.upsertProfile(resolvedUserId, updatesWithStep);
-      if (updated) setProfile(updated);
-      return updated;
+      // Optimistic: the next step renders immediately; a server rejection throws
+      // (the modal keeps its own error UI) and rolls the profile back.
+      const previous = profile;
+      const nowIso = new Date().toISOString();
+      setProfile({
+        ...(previous ?? ({} as FinancialProfile)),
+        ...updatesWithStep,
+        created_at: previous?.created_at ?? nowIso,
+        updated_at: nowIso,
+      } as FinancialProfile);
+
+      try {
+        const updated = await financialProfileService.upsertProfile(
+          resolvedUserId,
+          updatesWithStep
+        );
+        if (!updated) {
+          setProfile(previous);
+          return null;
+        }
+        setProfile(updated);
+        return updated;
+      } catch (err) {
+        setProfile(previous);
+        throw err;
+      }
     },
     [resolvedUserId, profile]
   );

@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import {
+  ActivityIndicator,
   KeyboardAvoidingView,
   Platform,
   ScrollView,
@@ -31,8 +32,10 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
+  const [loading, setLoading] = useState(false);
 
   const handleLogin = async () => {
+    if (loading) return;
     if (!emailOrUser.trim()) {
       setError('Masukkan email atau username.');
       return;
@@ -42,9 +45,17 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
       return;
     }
 
-    const res = await login(emailOrUser, password);
-    if (!res.success) {
-      setError(res.message || 'Login gagal.');
+    setError('');
+    setLoading(true);
+    try {
+      const res = await login(emailOrUser, password);
+      if (!res.success) {
+        setError(res.message || 'Login gagal.');
+      }
+    } catch {
+      setError('Gagal terhubung ke server. Periksa koneksi internet Anda.');
+    } finally {
+      setLoading(false);
     }
   };
 
@@ -125,11 +136,20 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
 
           {/* Login Button */}
           <TouchableOpacity
-            style={[styles.loginBtn, { backgroundColor: colors.isDark ? '#2D6A4F' : colors.primary }]}
+            style={[
+              styles.loginBtn,
+              { backgroundColor: colors.isDark ? '#2D6A4F' : colors.primary },
+              loading && { opacity: 0.7 },
+            ]}
             onPress={handleLogin}
+            disabled={loading}
             activeOpacity={0.85}
           >
-            <Text style={styles.loginBtnText}>Masuk Sekarang</Text>
+            {loading ? (
+              <ActivityIndicator size="small" color="#FFFFFF" />
+            ) : (
+              <Text style={styles.loginBtnText}>Masuk Sekarang</Text>
+            )}
           </TouchableOpacity>
         </View>
 

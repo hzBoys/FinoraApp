@@ -78,6 +78,8 @@ export const SetBudgetModal: React.FC<SetBudgetModalProps> = ({
       setError('Masukkan total anggaran lebih besar dari 0.');
       return;
     }
+    // Optimistic: useBudget writes local state before the server round trip, so
+    // the modal closes on the same frame as the tap.
     onSave(numTotal);
     onClose();
   };

@@ -60,31 +60,34 @@ export function useFinancialGoals(
 
   const createGoal = useCallback(
     async (input: GoalInput): Promise<FinancialGoal | null> => {
+      const nowIso = new Date().toISOString();
+      const optimistic: FinancialGoal = {
+        id: `goal-tmp-${Date.now()}`,
+        user_id: resolvedUserId ?? String(userId || 'demo-user'),
+        ...input,
+        created_at: nowIso,
+        updated_at: nowIso,
+      };
+
+      // Optimistic: the row appears immediately, the temp id is swapped for the
+      // server id when it lands, and a failure removes it and reloads.
+      setGoals((prev) => [optimistic, ...prev]);
+
       if (!resolvedUserId) {
-        // Local demo fallback
-        const localGoal: FinancialGoal = {
-          id: `goal-${Date.now()}`,
-          user_id: String(userId || 'demo-user'),
-          ...input,
-          created_at: new Date().toISOString(),
-          updated_at: new Date().toISOString(),
-        };
-        setGoals((prev) => [localGoal, ...prev]);
-        return localGoal;
+        return optimistic;
       }
 
-      setIsLoading(true);
-      try {
-        const created = await goalService.createGoal(resolvedUserId, input);
-        if (created) {
-          setGoals((prev) => [created, ...prev]);
-        }
-        return created;
-      } finally {
-        setIsLoading(false);
+      const created = await goalService.createGoal(resolvedUserId, input);
+      if (!created) {
+        setGoals((prev) => prev.filter((g) => g.id !== optimistic.id));
+        void loadGoals();
+        return null;
       }
+
+      setGoals((prev) => prev.map((g) => (g.id === optimistic.id ? created : g)));
+      return created;
     },
-    [resolvedUserId, userId]
+    [resolvedUserId, userId, loadGoals]
   );
 
   const updateGoal = useCallback(

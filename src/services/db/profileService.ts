@@ -6,7 +6,7 @@ export const profileService = {
     try {
       const { data, error } = await supabase
         .from('users')
-        .select('*')
+        .select('id, nama, username, email, avatar_url, role')
         .eq('id', userId)
         .single();
 

@@ -50,57 +50,88 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   useEffect(() => {
     if (!isSupabaseConfigured) return;
 
+    let isMounted = true;
+    // One profile fetch per user id, shared by getSession() and the auth
+    // listener — INITIAL_SESSION fires on subscribe, which used to make the
+    // startup path fetch the same profile twice.
+    const profileCache = new Map<string, UserProfile>();
+
+    function fallbackUser(user: {
+      id: string;
+      email?: string | null;
+      user_metadata?: Record<string, any>;
+    }): UserProfile {
+      return {
+        id: user.id,
+        nama: user.user_metadata?.nama || splitEmail(user.email || 'Pengguna'),
+        username: user.user_metadata?.username || splitEmail(user.email || 'user'),
+        email: user.email || '',
+        avatarUri: null,
+        role: 'Pengguna Finora',
+      };
+    }
+
+    function loadProfile(user: {
+      id: string;
+      email?: string | null;
+      user_metadata?: Record<string, any>;
+    }) {
+      const cached = profileCache.get(user.id);
+      if (cached) return Promise.resolve(cached);
+      return profileService.fetchProfile(user.id).then((remote) => {
+        const resolved = remote ?? fallbackUser(user);
+        profileCache.set(user.id, resolved);
+        return resolved;
+      });
+    }
+
+    /**
+     * Session restore: the identity from `user_metadata` is enough to render,
+     * so the screen unblocks immediately and the profile row (name, avatar,
+     * role) lands right after. Previously the profile round-trip gated
+     * `isLoadingAuth`, which also delayed every data hook — they only start
+     * once `isLoggedIn` flips.
+     */
     async function initSession() {
       try {
         const { data } = await supabase.auth.getSession();
+        if (!isMounted) return;
+
         if (data?.session?.user) {
           const user = data.session.user;
-          const remoteProfile = await profileService.fetchProfile(user.id);
-          if (remoteProfile) {
-            setCurrentUser(remoteProfile);
-          } else {
-            setCurrentUser({
-              id: user.id,
-              nama: user.user_metadata?.nama || splitEmail(user.email || 'Pengguna'),
-              username: user.user_metadata?.username || splitEmail(user.email || 'user'),
-              email: user.email || '',
-              avatarUri: null,
-              role: 'Pengguna Finora',
-            });
-          }
+          setCurrentUser(fallbackUser(user));
           setIsLoggedIn(true);
+          setIsLoadingAuth(false);
+
+          const profile = await loadProfile(user);
+          if (isMounted) setCurrentUser(profile);
         } else {
           setCurrentUser(INITIAL_USER);
           setIsLoggedIn(false);
+          setIsLoadingAuth(false);
         }
       } catch (err) {
         console.warn('Supabase session init error:', err);
+        if (!isMounted) return;
         setCurrentUser(INITIAL_USER);
         setIsLoggedIn(false);
-      } finally {
         setIsLoadingAuth(false);
       }
     }
 
     initSession();
 
-    const { data: authListener } = supabase.auth.onAuthStateChange(async (_event, session) => {
+    const { data: authListener } = supabase.auth.onAuthStateChange(async (event, session) => {
+      // INITIAL_SESSION duplicates initSession() above; ignore it.
+      if (event === 'INITIAL_SESSION') return;
+      if (!isMounted) return;
+
       if (session?.user) {
         const user = session.user;
-        const remoteProfile = await profileService.fetchProfile(user.id);
-        if (remoteProfile) {
-          setCurrentUser(remoteProfile);
-        } else {
-          setCurrentUser({
-            id: user.id,
-            nama: user.user_metadata?.nama || splitEmail(user.email || 'Pengguna'),
-            username: user.user_metadata?.username || splitEmail(user.email || 'user'),
-            email: user.email || '',
-            avatarUri: null,
-            role: 'Pengguna Finora',
-          });
-        }
+        setCurrentUser(fallbackUser(user));
         setIsLoggedIn(true);
+        const profile = await loadProfile(user);
+        if (isMounted) setCurrentUser(profile);
       } else {
         setCurrentUser(INITIAL_USER);
         setIsLoggedIn(false);
@@ -109,6 +140,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     });
 
     return () => {
+      isMounted = false;
       authListener?.subscription?.unsubscribe();
     };
   }, []);

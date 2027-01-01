@@ -120,10 +120,13 @@ export function useBudget(transactions: Tx[], userId?: string | number) {
   const activePeriod = useMemo(() => getCurrentPeriodKey(), []);
 
   useEffect(() => {
+    const isRemoteUser =
+      Boolean(userId) && typeof userId === 'string' && String(userId).includes('-');
+
     setBudget({ ...INITIAL_BUDGET, periode: activePeriod });
     setCategoryLimits({});
 
-    if (!userId || typeof userId !== 'string' || !userId.includes('-')) return;
+    if (!isRemoteUser) return;
 
     let isMounted = true;
     async function loadBudget() {

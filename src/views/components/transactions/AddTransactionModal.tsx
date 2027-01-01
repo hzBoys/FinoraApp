@@ -133,7 +133,9 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
           : null,
     };
 
-    onSave(newTx);
+    // AddTransactionModal closes on the tap; useTransactions prepends the row
+    // locally first and only then awaits the server, so nothing waits on it.
+    void onSave(newTx);
     handleClose();
   };
 

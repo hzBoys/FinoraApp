@@ -44,7 +44,9 @@ export const goalService = {
     try {
       const { data, error } = await supabase
         .from('financial_goals')
-        .select('*')
+        .select(
+          'id, user_id, name, goal_type, target_amount, initial_progress, target_date, monthly_allocation, status, notes, created_at, updated_at'
+        )
         .eq('user_id', userId)
         .order('created_at', { ascending: false });
 

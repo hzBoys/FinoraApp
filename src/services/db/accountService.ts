@@ -6,7 +6,7 @@ export const accountService = {
     try {
       const { data, error } = await supabase
         .from('accounts')
-        .select('*')
+        .select('id, user_id, nama_akun, tipe, saldo, updated_at')
         .eq('user_id', userId)
         .order('created_at', { ascending: true });
 

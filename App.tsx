@@ -1,10 +1,12 @@
 import { StatusBar } from 'expo-status-bar';
+import * as SplashScreen from 'expo-splash-screen';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
   NativeScrollEvent,
   NativeSyntheticEvent,
+  Platform,
   ScrollView,
   StyleSheet,
   useWindowDimensions,
@@ -63,6 +65,14 @@ import { TransactionsScreen } from './src/views/screens/TransactionsScreen';
 import { BudgetScreen } from './src/views/screens/BudgetScreen';
 import { ProfileScreen } from './src/views/screens/ProfileScreen';
 
+// Hold the native splash until fonts are ready AND the auth session is restored.
+// `hideAsync()` fires from AuthGate, which sits *inside* AuthProvider so it can
+// read `isLoadingAuth`. SplashScreen chokes on web without the native module.
+if (Platform.OS !== 'web') {
+  SplashScreen.preventAutoHideAsync().catch(() => {});
+  SplashScreen.setOptions({ duration: 200, fade: true });
+}
+
 function MainApp() {
   const { colors, isDark, themeMode, setThemeMode } = useThemeContext();
   const { isLoggedIn, currentUser, updateCurrentUser, isLoadingAuth } = useAuthContext();
@@ -119,17 +129,19 @@ function MainApp() {
     }
   };
 
-  // Sync notification preferences on user change & initialize native channels
+  // Sync notification preferences off the critical path: channels + prefs never
+  // block the first screen, and an Expo Go failure must not reject anything.
   useEffect(() => {
     let isMounted = true;
-    async function loadNotif() {
-      await notificationService.initNotificationChannels();
-      const p = await notificationService.loadPreferences(currentUser.id);
-      if (isMounted) {
-        setNotifPrefs(p);
+    (async () => {
+      try {
+        await notificationService.initNotificationChannels();
+        const p = await notificationService.loadPreferences(currentUser.id);
+        if (isMounted) setNotifPrefs(p);
+      } catch (err) {
+        console.warn('Notification setup skipped:', err);
       }
-    }
-    loadNotif();
+    })();
     return () => {
       isMounted = false;
     };
@@ -561,7 +573,7 @@ function MainApp() {
         step={magicReceipt.step}
         imageUri={magicReceipt.receiptImageUri}
         extractedData={magicReceipt.extractedData}
-        progress={magicReceipt.ocrProgress}
+        phase={magicReceipt.ocrPhase}
         onClose={magicReceipt.reset}
         onLaunchCamera={magicReceipt.handleLaunchCamera}
         onPickGallery={magicReceipt.handlePickGallery}
@@ -578,7 +590,7 @@ function MainApp() {
         step={autoPortfolio.step}
         imageUri={autoPortfolio.balanceImageUri}
         extractedData={autoPortfolio.extractedBalance}
-        progress={autoPortfolio.ocrProgress}
+        phase={autoPortfolio.ocrPhase}
         accounts={accounts}
         onClose={autoPortfolio.reset}
         onLaunchCamera={autoPortfolio.handleLaunchCamera}
@@ -700,30 +712,51 @@ export default function App() {
   });
   const [fontTimedOut, setFontTimedOut] = useState(false);
 
+  // ponytail: hard ceiling on font load. Without it a hung download keeps the
+  // splash up forever; 3s is longer than a cold Plus Jakarta Sans fetch.
   useEffect(() => {
-    const timer = setTimeout(() => {
-      setFontTimedOut(true);
-    }, 2500);
+    const timer = setTimeout(() => setFontTimedOut(true), 3000);
     return () => clearTimeout(timer);
   }, []);
 
-  if (!fontsLoaded && !fontError && !fontTimedOut) {
-    return (
-      <View style={{ flex: 1, backgroundColor: '#F4F6F4', alignItems: 'center', justifyContent: 'center' }}>
-        <ActivityIndicator size="large" color="#14382C" />
-      </View>
-    );
-  }
+  const fontsReady = fontsLoaded || Boolean(fontError) || fontTimedOut;
+
+  // ponytail: no ActivityIndicator between splash and Home. The splash stays up
+  // (native, already showing the mark on cream) until AuthGate releases it, so
+  // there is never a blank frame — the tree below renders behind it.
+  if (!fontsReady) return null;
 
   return (
     <SafeAreaProvider>
       <ThemeProvider>
         <AuthProvider>
-          <MainApp />
+          <AuthGate>
+            <MainApp />
+          </AuthGate>
         </AuthProvider>
       </ThemeProvider>
     </SafeAreaProvider>
   );
+}
+
+/**
+ * Releases the native splash once the auth session has been restored. Sits
+ * inside AuthProvider so `isLoadingAuth` is observable; MainApp renders behind
+ * the splash the whole time, so the first visible frame is already correct.
+ */
+function AuthGate({ children }: { children: React.ReactNode }) {
+  const { isLoadingAuth } = useAuthContext();
+
+  useEffect(() => {
+    if (isLoadingAuth) return;
+    // One frame so the screen below is mounted before the splash goes away.
+    const raf = requestAnimationFrame(() => {
+      if (Platform.OS !== 'web') SplashScreen.hideAsync().catch(() => {});
+    });
+    return () => cancelAnimationFrame(raf);
+  }, [isLoadingAuth]);
+
+  return <>{children}</>;
 }
 
 const styles = StyleSheet.create({
