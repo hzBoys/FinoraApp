@@ -1,5 +1,6 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
+  ActivityIndicator,
   Alert,
   Image,
   ScrollView,
@@ -49,13 +50,24 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
   const themeLabel =
     themeMode === 'light' ? 'Mode Terang' : themeMode === 'dark' ? 'Mode Gelap' : 'Ikuti Sistem';
 
+  const [isLoggingOut, setIsLoggingOut] = useState(false);
+
   const handleLogout = () => {
+    if (isLoggingOut) return;
     Alert.alert('Konfirmasi Keluar', 'Apakah Anda yakin ingin keluar dari akun Finora?', [
       { text: 'Batal', style: 'cancel' },
       {
         text: 'Keluar',
         style: 'destructive',
-        onPress: () => logout(),
+        onPress: async () => {
+          // signOut is a network call; the button reported nothing while it ran.
+          setIsLoggingOut(true);
+          try {
+            await logout();
+          } finally {
+            setIsLoggingOut(false);
+          }
+        },
       },
     ]);
   };
@@ -283,13 +295,21 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
           {
             backgroundColor: colors.expenseBg,
             borderColor: colors.expenseBorder,
+            opacity: isLoggingOut ? 0.6 : 1,
           },
         ]}
         activeOpacity={0.8}
         onPress={handleLogout}
+        disabled={isLoggingOut}
       >
-        <Ionicons name="log-out-outline" size={18} color={colors.expenseText} style={{ marginRight: 6 }} />
-        <Text style={[styles.logoutText, { color: colors.expenseText }]}>Keluar dari Akun</Text>
+        {isLoggingOut ? (
+          <ActivityIndicator size="small" color={colors.expenseText} />
+        ) : (
+          <>
+            <Ionicons name="log-out-outline" size={18} color={colors.expenseText} style={{ marginRight: 6 }} />
+            <Text style={[styles.logoutText, { color: colors.expenseText }]}>Keluar dari Akun</Text>
+          </>
+        )}
       </TouchableOpacity>
     </ScrollView>
   );

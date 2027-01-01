@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { BUDGET_CATS, INITIAL_BUDGET } from '../models/mockData';
 import { Budget, Tx } from '../models/types';
 import { budgetService } from '../services/db/budgetService';
+import { readCache, writeCache } from '../services/db/cache';
 import { resolveEffectiveRole } from '../services/financialCalculationEngine';
 import { getCurrentPeriodKey, getPeriodKeyFromDate } from '../utils/date';
 export type CategoryLimits = Record<string, number>;
@@ -130,10 +131,22 @@ export function useBudget(transactions: Tx[], userId?: string | number) {
 
     let isMounted = true;
     async function loadBudget() {
-      const remote = await budgetService.fetchBudget(userId as string, activePeriod);
+      // Cache-first, with the request started before the cache is awaited so the
+      // read hides behind the network instead of adding to it.
+      const cachePromise = readCache<Budget>(`budget:${userId}:${activePeriod}`);
+      const remotePromise = budgetService.fetchBudget(userId as string, activePeriod);
+
+      const cached = await cachePromise;
+      if (isMounted && cached) {
+        setBudget(cached);
+        setCategoryLimits(cached.category_limits ?? {});
+      }
+
+      const remote = await remotePromise;
       if (isMounted && remote) {
         setBudget(remote);
         setCategoryLimits(remote.category_limits ?? {});
+        void writeCache(`budget:${userId}:${activePeriod}`, remote);
       }
     }
     loadBudget();

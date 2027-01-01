@@ -11,6 +11,7 @@ import { FinancialProfile } from '../models/financialIntelligence';
 import {
   financialProfileService,
 } from '../services/db/financialProfileService';
+import { readCache, writeCache } from '../services/db/cache';
 
 export type UseFinancialProfileReturn = {
   /** null = not yet loaded or user has no profile yet */
@@ -47,10 +48,19 @@ export function useFinancialProfile(userId?: string | number): UseFinancialProfi
       setProfile(null);
       return;
     }
+    // Cache-first: last known profile renders immediately, then refreshes. The
+    // request starts before the cache is awaited so the read hides behind it.
+    const cachePromise = readCache<FinancialProfile>(`profile:${resolvedUserId}`);
+    const fetchPromise = financialProfileService.fetchProfile(resolvedUserId);
+
+    const cached = await cachePromise;
+    if (cached) setProfile(cached);
+
     setIsLoading(true);
     try {
-      const fetched = await financialProfileService.fetchProfile(resolvedUserId);
+      const fetched = await fetchPromise;
       setProfile(fetched);
+      if (fetched) void writeCache(`profile:${resolvedUserId}`, fetched);
     } finally {
       setIsLoading(false);
     }

@@ -7,22 +7,44 @@ import {
   upsertAccountBalance,
 } from './services/autoPortfolioService';
 import { accountService } from '../services/db/accountService';
+import { readCache, writeCache } from '../services/db/cache';
 
 export function usePortfolio(userId?: string | number) {
   const [accounts, setAccounts] = useState<Account[]>(INITIAL_ACCOUNTS);
+  // True until either the cache or the network has produced real rows. The hero
+  // card renders a skeleton instead of a confident "Rp0" while this is true.
+  const [isHydrating, setIsHydrating] = useState(true);
 
   // Sync from Supabase if userId is provided, and reset cleanly on logout/switch
   useEffect(() => {
     setAccounts(INITIAL_ACCOUNTS);
 
-    if (!userId || typeof userId !== 'string' || !userId.includes('-')) return;
+    if (!userId || typeof userId !== 'string' || !userId.includes('-')) {
+      setIsHydrating(false);
+      return;
+    }
 
+    setIsHydrating(true);
     let isMounted = true;
     async function loadAccounts() {
-      const remote = await accountService.fetchAccounts(userId as string);
-      if (isMounted && remote !== null && remote.length > 0) {
-        setAccounts(remote);
+      // Cache and network start together: awaiting the cache first would add its
+      // read time to the request instead of hiding behind it.
+      const cachePromise = readCache<Account[]>(`accounts:${userId}`);
+      const remotePromise = accountService.fetchAccounts(userId as string);
+
+      const cached = await cachePromise;
+      if (isMounted && cached && cached.length > 0) {
+        setAccounts(cached);
+        setIsHydrating(false);
       }
+
+      const remote = await remotePromise;
+      if (!isMounted) return;
+      if (remote !== null && remote.length > 0) {
+        setAccounts(remote);
+        void writeCache(`accounts:${userId}`, remote);
+      }
+      setIsHydrating(false);
     }
     loadAccounts();
 
@@ -114,6 +136,7 @@ export function usePortfolio(userId?: string | number) {
 
   return {
     accounts,
+    isHydrating,
     totalBalance,
     pillars,
     updateBalance,

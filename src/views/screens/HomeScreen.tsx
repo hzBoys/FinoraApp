@@ -25,6 +25,7 @@ import { getCurrentPeriodLabel } from '../../utils/date';
 
 type HomeScreenProps = {
   totalBalance: number;
+  isBalanceLoading?: boolean;
   pillars: Record<AccountType, number>;
   accountCount?: number;
   totalIn: number;
@@ -63,6 +64,7 @@ type HomeScreenProps = {
 
 export const HomeScreen: React.FC<HomeScreenProps> = ({
   totalBalance,
+  isBalanceLoading = false,
   pillars,
   accountCount,
   totalIn,
@@ -114,6 +116,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
       {/* Hero Balance Card */}
       <BalanceHeroCard
         totalBalance={totalBalance}
+        isLoading={isBalanceLoading}
         pillars={pillars}
         accountCount={accountCount}
         onPressManagePortfolio={onOpenAutoPortfolio}

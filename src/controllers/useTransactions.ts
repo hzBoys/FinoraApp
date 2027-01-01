@@ -7,6 +7,7 @@ import {
   transactionService,
 } from '../services/db/transactionService';
 import { resolveEffectiveRole } from '../services/financialCalculationEngine';
+import { readCache, writeCache } from '../services/db/cache';
 import {
   formatToDisplay,
   getCurrentPeriodKey,
@@ -98,9 +99,20 @@ export function useTransactions(userId?: string | number) {
 
     async function loadTransactions() {
       const fetchGeneration = transactionGeneration.current;
-      const remote = await transactionService.fetchTransactions(userId as string);
+      // Cache and network start together: awaiting the cache first would add its
+      // read time to the request instead of hiding behind it.
+      const cachePromise = readCache<Tx[]>(`transactions:${userId}`);
+      const remotePromise = transactionService.fetchTransactions(userId as string);
+
+      const cached = await cachePromise;
+      if (isMounted && cached && cached.length > 0 && transactionGeneration.current === fetchGeneration) {
+        setTransactions(cached);
+      }
+
+      const remote = await remotePromise;
       if (isMounted && remote !== null && transactionGeneration.current === fetchGeneration) {
         setTransactions(remote);
+        void writeCache(`transactions:${userId}`, remote);
       }
     }
     void loadTransactions();
@@ -190,10 +202,23 @@ export function useTransactions(userId?: string | number) {
   };
 
   const removeTransaction = async (txId: string | number): Promise<AtomicDeleteTxResult> => {
-    setTransactions((prev) => prev.filter((item) => item.id !== txId));
+    let removed: Tx | undefined;
+    setTransactions((prev) => {
+      removed = prev.find((item) => item.id === txId);
+      return prev.filter((item) => item.id !== txId);
+    });
 
     if (userId && typeof userId === 'string' && userId.includes('-')) {
-      return transactionService.deleteTransactionAtomic(txId);
+      const res = await transactionService.deleteTransactionAtomic(txId);
+      // Optimistic removal must not survive a rejected delete: put the row back
+      // where it was, in the same render pass, so the UI never lies.
+      if (!res.deleted && removed) {
+        const restore = removed;
+        setTransactions((prev) =>
+          prev.some((item) => item.id === restore.id) ? prev : [restore, ...prev]
+        );
+      }
+      return res;
     }
 
     return { deleted: true, accountId: null, newBalance: null };

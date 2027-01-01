@@ -9,6 +9,8 @@ type BalanceHeroCardProps = {
   totalBalance: number;
   pillars: Record<AccountType, number>;
   accountCount?: number;
+  /** No rows yet and nothing cached — render placeholders, not "Rp0". */
+  isLoading?: boolean;
   onPressManagePortfolio?: () => void;
 };
 
@@ -16,9 +18,24 @@ export const BalanceHeroCard: React.FC<BalanceHeroCardProps> = ({
   totalBalance,
   pillars,
   accountCount,
+  isLoading = false,
   onPressManagePortfolio,
 }) => {
   const { colors } = useThemeContext();
+
+  // Structure draws immediately; only the figures are placeholders, so the card
+  // never reflows when the numbers arrive.
+  const amount = (value: number, style: object, placeholderWidth: number) =>
+    isLoading ? (
+      <View
+        style={[
+          styles.placeholder,
+          { width: placeholderWidth, backgroundColor: 'rgba(196,235,217,0.18)' },
+        ]}
+      />
+    ) : (
+      <Text style={style}>Rp{value.toLocaleString('id-ID')}</Text>
+    );
 
   return (
     <View
@@ -62,9 +79,11 @@ export const BalanceHeroCard: React.FC<BalanceHeroCardProps> = ({
           )}
         </View>
 
-        <Text style={[styles.balanceAmount, { color: colors.textOnDark }]}>
-          Rp{totalBalance.toLocaleString('id-ID')}
-        </Text>
+        {amount(
+          totalBalance,
+          [styles.balanceAmount, { color: colors.textOnDark }],
+          160
+        )}
 
         {/* 3 Pillars */}
         <View style={styles.pillarsRow}>
@@ -73,9 +92,7 @@ export const BalanceHeroCard: React.FC<BalanceHeroCardProps> = ({
               <Ionicons name="business" size={13} color={colors.textOnDarkDim} />
               <Text style={[styles.pillarLabel, { color: colors.textOnDarkDim }]}>Bank</Text>
             </View>
-            <Text style={[styles.pillarAmount, { color: colors.textOnDark }]}>
-              Rp{(pillars.bank || 0).toLocaleString('id-ID')}
-            </Text>
+            {amount(pillars.bank || 0, [styles.pillarAmount, { color: colors.textOnDark }], 72)}
             <Text style={[styles.pillarSub, { color: colors.textOnDarkDim }]}>Rekening Utama</Text>
           </View>
           <View style={[styles.pillar, styles.pillarBorder]}>
@@ -83,9 +100,7 @@ export const BalanceHeroCard: React.FC<BalanceHeroCardProps> = ({
               <Ionicons name="wallet" size={13} color={colors.textOnDarkDim} />
               <Text style={[styles.pillarLabel, { color: colors.textOnDarkDim }]}>E-Wallet</Text>
             </View>
-            <Text style={[styles.pillarAmount, { color: colors.textOnDark }]}>
-              Rp{(pillars.ewallet || 0).toLocaleString('id-ID')}
-            </Text>
+            {amount(pillars.ewallet || 0, [styles.pillarAmount, { color: colors.textOnDark }], 72)}
             <Text style={[styles.pillarSub, { color: colors.textOnDarkDim }]}>Dompet Digital</Text>
           </View>
           <View style={[styles.pillar, styles.pillarBorder]}>
@@ -93,9 +108,7 @@ export const BalanceHeroCard: React.FC<BalanceHeroCardProps> = ({
               <Ionicons name="trending-up" size={13} color={colors.textOnDarkDim} />
               <Text style={[styles.pillarLabel, { color: colors.textOnDarkDim }]}>Investasi</Text>
             </View>
-            <Text style={[styles.pillarAmount, { color: colors.textOnDark }]}>
-              Rp{(pillars.investasi || 0).toLocaleString('id-ID')}
-            </Text>
+            {amount(pillars.investasi || 0, [styles.pillarAmount, { color: colors.textOnDark }], 72)}
             <Text style={[styles.pillarSub, { color: colors.textOnDarkDim }]}>Portofolio Aset</Text>
           </View>
         </View>
@@ -105,6 +118,10 @@ export const BalanceHeroCard: React.FC<BalanceHeroCardProps> = ({
 };
 
 const styles = StyleSheet.create({
+  placeholder: {
+    height: 16,
+    borderRadius: 6,
+  },
   balanceCard: {
     borderRadius: 20,
     overflow: 'hidden',

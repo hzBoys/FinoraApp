@@ -172,6 +172,7 @@ function MainApp() {
 
   const {
     accounts,
+    isHydrating: isPortfolioHydrating,
     totalBalance,
     pillars,
     updateBalance,
@@ -213,6 +214,11 @@ function MainApp() {
       deductAccountBalance(tx.account_id, tx.amount, !tx.income, isRemoteUser);
     }
     const res = await removeTransaction(tx.id);
+    if (!res.deleted) {
+      // useTransactions already restored the row; tell the user why it is back.
+      Alert.alert('Gagal Menghapus', 'Transaksi tidak terhapus di server. Periksa koneksi lalu coba lagi.');
+      return;
+    }
     if (isRemoteUser && res.accountId && res.newBalance !== null) {
       syncAccountBalanceLocal(res.accountId, res.newBalance);
     }
@@ -448,6 +454,7 @@ function MainApp() {
         <View style={{ width: screenWidth, flex: 1 }}>
           <HomeScreen
             totalBalance={totalBalance}
+            isBalanceLoading={isPortfolioHydrating}
             pillars={pillars}
             accountCount={accounts.length}
             totalIn={totalIn}
@@ -637,7 +644,11 @@ function MainApp() {
         bottomSafeInset={insets.bottom}
       />
 
-      {/* 7. Modal Profil Finansial */}
+      {/* 7. Modal Profil Finansial.
+          Deliberately still mounted conditionally: every field here initialises
+          from the profile at mount and holds in-progress edits, so keeping it
+          mounted would show stale values on reopen. Reopening re-mounts from the
+          saved profile, which is the correct state. */}
       {isFinancialProfileOpen && (
         <FinancialProfileModal
           visible

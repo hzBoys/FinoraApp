@@ -9,6 +9,7 @@ import {
 import { FinancialProfile } from '../models/financialIntelligence';
 import { Tx } from '../models/types';
 import { goalService } from '../services/db/goalService';
+import { readCache, writeCache } from '../services/db/cache';
 import {
   calcGoalProgress,
   calcGoalProjection,
@@ -42,10 +43,19 @@ export function useFinancialGoals(
     if (!resolvedUserId) {
       return;
     }
+    // Cache-first: last known goals render immediately, network result replaces them.
+    // The fetch starts first so the cache read hides behind it rather than adding to it.
+    const cachePromise = readCache<FinancialGoal[]>(`goals:${resolvedUserId}`);
+    const fetchPromise = goalService.fetchGoals(resolvedUserId);
+
+    const cached = await cachePromise;
+    if (cached && cached.length > 0) setGoals(cached);
+
     setIsLoading(true);
     try {
-      const fetched = await goalService.fetchGoals(resolvedUserId);
+      const fetched = await fetchPromise;
       setGoals(fetched);
+      void writeCache(`goals:${resolvedUserId}`, fetched);
     } finally {
       setIsLoading(false);
     }
