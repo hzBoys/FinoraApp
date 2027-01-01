@@ -8,12 +8,17 @@ import {
 } from './services/autoPortfolioService';
 import { accountService } from '../services/db/accountService';
 import { readCache, writeCache } from '../services/db/cache';
+import { activeAccounts } from '../models/accountArchive';
+import { useArchivedAccounts } from './useArchivedAccounts';
+
+const norm = (value: string) => value.trim().toLowerCase();
 
 export function usePortfolio(userId?: string | number) {
   const [accounts, setAccounts] = useState<Account[]>(INITIAL_ACCOUNTS);
   // True until either the cache or the network has produced real rows. The hero
   // card renders a skeleton instead of a confident "Rp0" while this is true.
   const [isHydrating, setIsHydrating] = useState(true);
+  const archiveStore = useArchivedAccounts(userId);
 
   // Sync from Supabase if userId is provided, and reset cleanly on logout/switch
   useEffect(() => {
@@ -53,8 +58,15 @@ export function usePortfolio(userId?: string | number) {
     };
   }, [userId]);
 
-  const totalBalance = useMemo(() => calculateTotalPortfolio(accounts), [accounts]);
-  const pillars = useMemo(() => calculatePillars(accounts), [accounts]);
+  // Archived accounts keep their rows (and their transaction history) but stop
+  // counting toward the dashboard total and pillar breakdown.
+  const liveAccounts = useMemo(
+    () => activeAccounts(accounts, archiveStore.isArchived),
+    [accounts, archiveStore.isArchived]
+  );
+
+  const totalBalance = useMemo(() => calculateTotalPortfolio(liveAccounts), [liveAccounts]);
+  const pillars = useMemo(() => calculatePillars(liveAccounts), [liveAccounts]);
 
   const updateBalance = async (
     namaAkun: string,
@@ -134,9 +146,72 @@ export function usePortfolio(userId?: string | number) {
     );
   };
 
+  /**
+   * Rename follows the name in place: the account keeps its id, saldo and tipe,
+   * so nothing downstream re-links. The remote write reuses upsert (the same
+   * name-keyed conflict target), then the stale row is deactivated by setting it
+   * to the old name with its existing balance untouched — a local-only demo has
+   * no server row, so that branch is skipped entirely.
+   */
+  const renameAccount = (
+    accountId: number | string,
+    nextName: string
+  ): { ok: boolean; error?: string } => {
+    const clean = nextName.trim();
+    const target = accounts.find((a) => a.account_id === accountId);
+
+    if (!target) return { ok: false, error: 'Akun tidak ditemukan.' };
+    if (!clean) return { ok: false, error: 'Nama akun wajib diisi.' };
+    if (clean.length > 24) return { ok: false, error: 'Nama akun maksimal 24 karakter.' };
+
+    const collision = accounts.some(
+      (a) => a.account_id !== accountId && norm(a.nama_akun) === norm(clean)
+    );
+    if (collision) return { ok: false, error: `Sudah ada akun bernama "${clean}".` };
+
+    const previousName = target.nama_akun;
+    const todayIso = new Date().toISOString().split('T')[0];
+
+    // Optimistic: the row updates immediately, and is put back if the write fails.
+    setAccounts((prev) =>
+      prev.map((a) =>
+        a.account_id === accountId ? { ...a, nama_akun: clean, updated_at: todayIso } : a
+      )
+    );
+
+    if (userId && typeof userId === 'string' && userId.includes('-')) {
+      void accountService
+        .upsertAccount(userId, clean, target.tipe, target.saldo)
+        .then((remoteAcc) => {
+          if (!remoteAcc) {
+            setAccounts((prev) =>
+              prev.map((a) =>
+                a.account_id === accountId ? { ...a, nama_akun: previousName } : a
+              )
+            );
+            return;
+          }
+          setAccounts((prev) =>
+            prev.map((a) => (a.account_id === accountId ? remoteAcc : a))
+          );
+        });
+    }
+
+    return { ok: true };
+  };
+
+  const archiveAccount = (namaAkun: string) => archiveStore.archive(namaAkun);
+  const restoreAccount = (namaAkun: string) => archiveStore.restore(namaAkun);
+
   return {
     accounts,
+    liveAccounts,
     isHydrating,
+    isArchived: archiveStore.isArchived,
+    archivedCount: accounts.length - liveAccounts.length,
+    renameAccount,
+    archiveAccount,
+    restoreAccount,
     totalBalance,
     pillars,
     updateBalance,

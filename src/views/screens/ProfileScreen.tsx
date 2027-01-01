@@ -13,9 +13,10 @@ import { useThemeContext } from '../../context/ThemeContext';
 import { useAuthContext } from '../../context/AuthContext';
 import { LAYOUT } from '../../constants/theme';
 import { FONT } from '../../constants/typography';
-import { ThemeMode, UserProfile } from '../../models/types';
+import { Account, ThemeMode, UserProfile } from '../../models/types';
 import { Ionicons } from '@expo/vector-icons';
 import { CategoryIconBadge } from '../components/icons/CategoryIconBadge';
+import { AccountPortfolioSection } from '../components/profile/AccountPortfolioSection';
 
 type ProfileScreenProps = {
   user: UserProfile;
@@ -28,6 +29,14 @@ type ProfileScreenProps = {
   notificationSubtitle?: string;
   financialProfileSubtitle: string;
   totalBalance?: number;
+  /** Full account rows; archived state comes from `isAccountArchived`. */
+  accounts?: Account[];
+  isAccountArchived?: (namaAkun: string) => boolean;
+  onAddAccount?: () => void;
+  onUpdateAccountBalance?: (namaAkun: string, saldo: number) => Promise<unknown> | void;
+  onRenameAccount?: (accountId: number | string, nextName: string) => { ok: boolean; error?: string };
+  onArchiveAccount?: (namaAkun: string) => void;
+  onRestoreAccount?: (namaAkun: string) => void;
   bottomSafeInset?: number;
 };
 
@@ -42,6 +51,13 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
   notificationSubtitle = 'Pengingat catat struk & limit anggaran',
   financialProfileSubtitle,
   totalBalance = 0,
+  accounts = [],
+  isAccountArchived = () => false,
+  onAddAccount,
+  onUpdateAccountBalance,
+  onRenameAccount,
+  onArchiveAccount,
+  onRestoreAccount,
   bottomSafeInset = LAYOUT.bottomSafeHeight,
 }) => {
   const { colors } = useThemeContext();
@@ -163,6 +179,17 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
           </Text>
         </View>
       </View>
+
+      {/* Akun & Portofolio — the single place accounts are managed */}
+      <AccountPortfolioSection
+        accounts={accounts}
+        isArchived={isAccountArchived}
+        onAddAccount={onAddAccount ?? (() => {})}
+        onUpdateBalance={onUpdateAccountBalance ?? (() => {})}
+        onRename={onRenameAccount ?? (() => ({ ok: false, error: 'Tidak tersedia.' }))}
+        onArchive={onArchiveAccount ?? (() => {})}
+        onRestore={onRestoreAccount ?? (() => {})}
+      />
 
       {/* Menu Grup: Preferensi */}
       <Text style={[styles.groupTitle, { color: colors.textSecondary }]}>Preferensi</Text>

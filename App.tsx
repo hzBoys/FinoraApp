@@ -172,7 +172,12 @@ function MainApp() {
 
   const {
     accounts,
+    liveAccounts,
     isHydrating: isPortfolioHydrating,
+    isArchived: isAccountArchived,
+    renameAccount,
+    archiveAccount,
+    restoreAccount,
     totalBalance,
     pillars,
     updateBalance,
@@ -559,6 +564,17 @@ function MainApp() {
                 : 'Lengkapi data finansialmu'
             }
             totalBalance={totalBalance}
+            accounts={accounts}
+            isAccountArchived={isAccountArchived}
+            onAddAccount={() => autoPortfolio.openModal('manage')}
+            onUpdateAccountBalance={(namaAkun, saldo) => {
+              const acc = accounts.find((a) => a.nama_akun === namaAkun);
+              if (!acc) return;
+              return updateBalance(acc.nama_akun, acc.tipe, saldo);
+            }}
+            onRenameAccount={renameAccount}
+            onArchiveAccount={archiveAccount}
+            onRestoreAccount={restoreAccount}
             bottomSafeInset={insets.bottom}
           />
         </View>
@@ -569,7 +585,7 @@ function MainApp() {
         visible={isAddModalOpen}
         onClose={() => setIsAddModalOpen(false)}
         onSave={handleTransactionAdded}
-        accounts={accounts}
+        accounts={liveAccounts}
         goals={financialGoals.goals}
         bottomSafeInset={insets.bottom}
       />
@@ -585,7 +601,7 @@ function MainApp() {
         onLaunchCamera={magicReceipt.handleLaunchCamera}
         onPickGallery={magicReceipt.handlePickGallery}
         onConfirm={magicReceipt.confirmAndSaveTransaction}
-        accounts={accounts}
+        accounts={liveAccounts}
         bottomSafeInset={insets.bottom}
       />
 
@@ -599,6 +615,7 @@ function MainApp() {
         extractedData={autoPortfolio.extractedBalance}
         phase={autoPortfolio.ocrPhase}
         accounts={accounts}
+        userId={currentUser.id}
         onClose={autoPortfolio.reset}
         onLaunchCamera={autoPortfolio.handleLaunchCamera}
         onPickGallery={autoPortfolio.handlePickGallery}

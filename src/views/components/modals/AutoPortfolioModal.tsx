@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Alert,
   Image,
@@ -17,6 +17,11 @@ import { useThemeContext } from '../../../context/ThemeContext';
 import { LAYOUT } from '../../../constants/theme';
 import { FONT } from '../../../constants/typography';
 import { Account, AccountType } from '../../../models/types';
+import {
+  BRAND_PILLARS,
+  pillarLabel,
+  suggestPillar,
+} from '../../../models/accountBrands';
 import { OCRBalanceResult } from '../../../services/ocrService';
 import {
   AutoPortfolioMode,
@@ -24,37 +29,10 @@ import {
   BALANCE_PHASES,
   BalancePhase,
 } from '../../../controllers/useAutoPortfolioScan';
+import { useAccountBrands } from '../../../controllers/useAccountBrands';
 import { AiPhaseList } from './AiPhaseList';
 import { formatRupiahInput, parseRupiahInput } from '../../../utils/currency';
 import { CategoryIconBadge } from '../icons/CategoryIconBadge';
-
-const PILLAR_OPTIONS: { key: AccountType; label: string }[] = [
-  { key: 'bank', label: 'Bank' },
-  { key: 'ewallet', label: 'E-Wallet' },
-  { key: 'investasi', label: 'Investasi' },
-];
-
-const QUICK_ACCOUNT_PRESETS: { name: string; tipe: AccountType; group: string }[] = [
-  // Bank
-  { name: 'BCA', tipe: 'bank', group: 'Bank' },
-  { name: 'Mandiri', tipe: 'bank', group: 'Bank' },
-  { name: 'BRI', tipe: 'bank', group: 'Bank' },
-  { name: 'BNI', tipe: 'bank', group: 'Bank' },
-  { name: 'CIMB', tipe: 'bank', group: 'Bank' },
-  { name: 'BTN', tipe: 'bank', group: 'Bank' },
-  // E-Wallet
-  { name: 'GoPay', tipe: 'ewallet', group: 'E-Wallet' },
-  { name: 'OVO', tipe: 'ewallet', group: 'E-Wallet' },
-  { name: 'DANA', tipe: 'ewallet', group: 'E-Wallet' },
-  { name: 'ShopeePay', tipe: 'ewallet', group: 'E-Wallet' },
-  { name: 'LinkAja', tipe: 'ewallet', group: 'E-Wallet' },
-  // Investasi
-  { name: 'Bibit', tipe: 'investasi', group: 'Investasi' },
-  { name: 'Ajaib', tipe: 'investasi', group: 'Investasi' },
-  { name: 'Bareksa', tipe: 'investasi', group: 'Investasi' },
-];
-
-const PRESET_GROUPS = ['Bank', 'E-Wallet', 'Investasi'] as const;
 
 type AutoPortfolioModalProps = {
   visible: boolean;
@@ -65,6 +43,7 @@ type AutoPortfolioModalProps = {
   extractedData: OCRBalanceResult | null;
   phase: BalancePhase;
   accounts: Account[];
+  userId?: string | number;
   onClose: () => void;
   onLaunchCamera: () => void;
   onPickGallery: () => void;
@@ -81,6 +60,7 @@ export const AutoPortfolioModal: React.FC<AutoPortfolioModalProps> = ({
   extractedData,
   phase,
   accounts,
+  userId,
   onClose,
   onLaunchCamera,
   onPickGallery,
@@ -88,11 +68,17 @@ export const AutoPortfolioModal: React.FC<AutoPortfolioModalProps> = ({
   bottomSafeInset = LAYOUT.bottomSafeHeight,
 }) => {
   const { colors } = useThemeContext();
+  const brandStore = useAccountBrands(userId);
 
   // Review & Manual Management state
   const [namaAkun, setNamaAkun] = useState('BCA');
   const [tipe, setTipe] = useState<AccountType>('bank');
   const [saldoStr, setSaldoStr] = useState('');
+
+  // Brand add/rename sheet state. null = closed.
+  const [brandForm, setBrandForm] = useState<
+    { mode: 'add'; name: string; tipe: AccountType } | { mode: 'rename'; original: string; name: string; tipe: AccountType } | null
+  >(null);
 
   useEffect(() => {
     if (extractedData) {
@@ -114,16 +100,55 @@ export const AutoPortfolioModal: React.FC<AutoPortfolioModalProps> = ({
         setTipe('bank');
         setSaldoStr('');
       }
+      setBrandForm(null);
     }
   }, [visible, mode]);
 
-  const handleSelectExistingOrPreset = (targetName: string, targetTipe: AccountType) => {
+  /**
+   * Picking a brand is the identity step. The pillar follows the brand's
+   * suggestion, but the user keeps the small segment below to override it —
+   * "Jago" suggests Bank and can still be filed as E-Wallet.
+   */
+  const handleSelectBrand = (targetName: string, suggestedTipe: AccountType) => {
     setNamaAkun(targetName);
-    setTipe(targetTipe);
+    setTipe(suggestedTipe);
     const existing = accounts.find(
       (a) => a.nama_akun.trim().toLowerCase() === targetName.trim().toLowerCase()
     );
     setSaldoStr(existing ? formatRupiahInput(existing.saldo) : '');
+  };
+
+  const openAddBrand = () =>
+    setBrandForm({ mode: 'add', name: '', tipe: suggestPillar('') });
+
+  const openRenameBrand = (brandName: string, brandTipe: AccountType) =>
+    setBrandForm({ mode: 'rename', original: brandName, name: brandName, tipe: brandTipe });
+
+  const submitBrandForm = () => {
+    if (!brandForm) return;
+    const result =
+      brandForm.mode === 'add'
+        ? brandStore.add(brandForm.name, brandForm.tipe)
+        : brandStore.rename(brandForm.original, brandForm.name);
+
+    if (!result.ok) {
+      Alert.alert('Merk Tidak Tersimpan', result.error);
+      return;
+    }
+
+    // Keep the selection on the brand the user just created or renamed.
+    if (result.name) {
+      setNamaAkun(result.name);
+      if (brandForm.mode === 'add') setTipe(brandForm.tipe);
+    }
+    setBrandForm(null);
+  };
+
+  const confirmRemoveBrand = (brandName: string) => {
+    const result = brandStore.remove(brandName, accounts);
+    if (!result.ok) {
+      Alert.alert('Merk Tidak Dapat Dihapus', result.error);
+    }
   };
 
   const handleSave = () => {
@@ -137,8 +162,10 @@ export const AutoPortfolioModal: React.FC<AutoPortfolioModalProps> = ({
     onConfirmBalance(cleanName, tipe, Math.max(0, num));
   };
 
-  const getPillarLabel = (t: AccountType) =>
-    t === 'ewallet' ? 'E-Wallet' : t === 'investasi' ? 'Investasi' : 'Bank';
+  // The pillar is a label on the group heading and a suggestion chip here —
+  // never a required first choice.
+  const suggestion = useMemo(() => suggestPillar(namaAkun, brandStore.brands), [namaAkun, brandStore.brands]);
+  const isOverridden = suggestion !== tipe;
 
   return (
     <Modal visible={visible} animationType="slide" transparent onRequestClose={onClose}>
@@ -351,7 +378,7 @@ export const AutoPortfolioModal: React.FC<AutoPortfolioModalProps> = ({
                         : ''}
                     </Text>
                     <Text style={[styles.detectedText, { color: colors.textPrimary }]}>
-                      Akun: {namaAkun} ({getPillarLabel(tipe)})
+                      Akun: {namaAkun} ({pillarLabel(tipe)})
                     </Text>
                     {extractedData?.ringkasan_ocr ? (
                       <Text
@@ -365,77 +392,28 @@ export const AutoPortfolioModal: React.FC<AutoPortfolioModalProps> = ({
                 </View>
               )}
 
-              {mode === 'manage' && step === 'idle' && accounts.length > 0 && (
-                <>
-                  <Text style={[styles.label, { color: colors.textSecondary, marginTop: 0 }]}>
-                    Daftar Akun Portofolio Aktif (Ketuk untuk Ubah Saldo)
-                  </Text>
-                  <View
-                    style={[
-                      styles.accountListBox,
-                      {
-                        backgroundColor: colors.isDark ? '#242426' : colors.surface,
-                        borderColor: colors.border,
-                      },
-                    ]}
-                  >
-                    {accounts.filter(acc => !['bank', 'ewallet', 'e-wallet', 'investasi'].includes(acc.nama_akun.trim().toLowerCase())).map((acc, idx, arr) => {
-                      const isSelected =
-                        acc.nama_akun.trim().toLowerCase() === namaAkun.trim().toLowerCase();
-                      return (
-                        <TouchableOpacity
-                          key={String(acc.account_id)}
-                          style={[
-                            styles.accountRow,
-                            idx < arr.length - 1 && {
-                              borderBottomWidth: 1,
-                              borderBottomColor: colors.border,
-                            },
-                            isSelected && {
-                              backgroundColor: colors.isDark
-                                ? 'rgba(82,183,136,0.14)'
-                                : 'rgba(20,56,44,0.06)',
-                            },
-                          ]}
-                          onPress={() => handleSelectExistingOrPreset(acc.nama_akun, acc.tipe)}
-                          activeOpacity={0.75}
-                        >
-                          <CategoryIconBadge
-                            categoryOrType={acc.nama_akun}
-                            size={28}
-                            iconSize={14}
-                            borderRadius={8}
-                          />
-                          <View style={{ flex: 1 }}>
-                            <Text style={[styles.accountRowName, { color: colors.textPrimary }]}>
-                              {acc.nama_akun}
-                            </Text>
-                            <Text style={[styles.accountRowType, { color: colors.textMuted }]}>
-                              Pilar {getPillarLabel(acc.tipe)}
-                            </Text>
-                          </View>
-                          <Text style={[styles.accountRowBalance, { color: colors.textPrimary }]}>
-                            Rp{acc.saldo.toLocaleString('id-ID')}
-                          </Text>
-                        </TouchableOpacity>
-                      );
-                    })}
-                  </View>
-                </>
-              )}
-
+              {/* The active-account list deliberately lives in Profil → Akun &
+                  Portofolio now; this sheet only adds and scans. Showing it here
+                  too would be the same data in two places. */}
               <Text style={[styles.label, { color: colors.textSecondary }]}>
-                Pilih Cepat Penyedia Akun
+                Pilih Merk Akun
               </Text>
-              {PRESET_GROUPS.map((group) => (
-                <View key={group} style={{ marginBottom: 8 }}>
-                  <Text style={[styles.presetGroupLabel, { color: colors.textMuted }]}>{group}</Text>
+              <Text style={[styles.hintText, { color: colors.textMuted }]}>
+                Merk menentukan identitas akun. Pilar di atas tiap kelompok hanya penanda —
+                kamu tetap bisa menggantinya di bawah.
+              </Text>
+              {brandStore.groups.map((group) => (
+                <View key={group.tipe} style={{ marginBottom: 10 }}>
+                  <Text style={[styles.presetGroupLabel, { color: colors.textMuted }]}>
+                    {group.label}
+                  </Text>
                   <View style={styles.catGrid}>
-                    {QUICK_ACCOUNT_PRESETS.filter((p) => p.group === group).map((preset) => {
-                      const active = namaAkun.trim().toLowerCase() === preset.name.toLowerCase();
+                    {group.brands.map((brand) => {
+                      const active =
+                        namaAkun.trim().toLowerCase() === brand.name.toLowerCase();
                       return (
                         <TouchableOpacity
-                          key={preset.name}
+                          key={brand.name}
                           style={[
                             styles.catChip,
                             {
@@ -447,10 +425,18 @@ export const AutoPortfolioModal: React.FC<AutoPortfolioModalProps> = ({
                                 : colors.border,
                             },
                           ]}
-                          onPress={() => handleSelectExistingOrPreset(preset.name, preset.tipe)}
+                          onPress={() => handleSelectBrand(brand.name, brand.tipe)}
+                          onLongPress={
+                            brand.custom ? () => openRenameBrand(brand.name, brand.tipe) : undefined
+                          }
                           activeOpacity={0.75}
                         >
-                          <CategoryIconBadge categoryOrType={preset.name} size={20} iconSize={11} borderRadius={6} />
+                          <CategoryIconBadge
+                            categoryOrType={brand.name}
+                            size={20}
+                            iconSize={11}
+                            borderRadius={6}
+                          />
                           <Text
                             style={[
                               styles.catChipText,
@@ -458,8 +444,11 @@ export const AutoPortfolioModal: React.FC<AutoPortfolioModalProps> = ({
                               active && { fontFamily: FONT.bold },
                             ]}
                           >
-                            {preset.name}
+                            {brand.name}
                           </Text>
+                          {brand.custom && (
+                            <View style={styles.customDot} />
+                          )}
                         </TouchableOpacity>
                       );
                     })}
@@ -467,8 +456,180 @@ export const AutoPortfolioModal: React.FC<AutoPortfolioModalProps> = ({
                 </View>
               ))}
 
+              <TouchableOpacity
+                style={[
+                  styles.catChip,
+                  styles.addBrandChip,
+                  { borderColor: colors.border, backgroundColor: 'transparent' },
+                ]}
+                onPress={openAddBrand}
+                activeOpacity={0.75}
+              >
+                <Ionicons name="add" size={14} color={colors.textSecondary} />
+                <Text style={[styles.catChipText, { color: colors.textSecondary }]}>
+                  Tambah merk
+                </Text>
+              </TouchableOpacity>
+
+              {/* Custom brands are the only editable ones; long-press renames,
+                  the trash chip removes. Presets never show these controls. */}
+              {brandStore.customBrands.length > 0 && (
+                <View style={{ marginBottom: 4 }}>
+                  <Text style={[styles.presetGroupLabel, { color: colors.textMuted }]}>
+                    Merk Buatanmu
+                  </Text>
+                  {brandStore.customBrands.map((brand) => (
+                    <View
+                      key={brand.name}
+                      style={[styles.customBrandRow, { borderColor: colors.border }]}
+                    >
+                      <CategoryIconBadge
+                        categoryOrType={brand.name}
+                        size={24}
+                        iconSize={12}
+                        borderRadius={7}
+                      />
+                      <View style={{ flex: 1 }}>
+                        <Text style={[styles.accountRowName, { color: colors.textPrimary }]}>
+                          {brand.name}
+                        </Text>
+                        <Text style={[styles.accountRowType, { color: colors.textMuted }]}>
+                          Saran pilar: {pillarLabel(brand.tipe)}
+                        </Text>
+                      </View>
+                      <TouchableOpacity
+                        onPress={() => openRenameBrand(brand.name, brand.tipe)}
+                        hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+                        style={styles.brandActionBtn}
+                      >
+                        <Ionicons name="pencil-outline" size={16} color={colors.textSecondary} />
+                      </TouchableOpacity>
+                      <TouchableOpacity
+                        onPress={() => confirmRemoveBrand(brand.name)}
+                        hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+                        style={styles.brandActionBtn}
+                      >
+                        <Ionicons name="trash-outline" size={16} color={colors.expenseText} />
+                      </TouchableOpacity>
+                    </View>
+                  ))}
+                </View>
+              )}
+
+              {/* Add / rename sheet, inline so it does not stack a third modal. */}
+              {brandForm && (
+                <View
+                  style={[
+                    styles.brandFormBox,
+                    {
+                      backgroundColor: colors.isDark ? '#242426' : colors.surface,
+                      borderColor: colors.border,
+                    },
+                  ]}
+                >
+                  <Text style={[styles.brandFormTitle, { color: colors.textPrimary }]}>
+                    {brandForm.mode === 'add' ? 'Tambah Merk Baru' : 'Ubah Nama Merk'}
+                  </Text>
+                  <TextInput
+                    style={[
+                      styles.input,
+                      {
+                        backgroundColor: colors.card,
+                        borderColor: colors.border,
+                        color: colors.textPrimary,
+                      },
+                    ]}
+                    value={brandForm.name}
+                    onChangeText={(name) =>
+                      setBrandForm((prev) =>
+                        prev
+                          ? {
+                              ...prev,
+                              name,
+                              // Only the add form follows the name with a fresh
+                              // suggestion; a rename keeps the chosen pillar.
+                              tipe:
+                                prev.mode === 'add' ? suggestPillar(name, brandStore.brands) : prev.tipe,
+                            }
+                          : prev
+                      )
+                    }
+                    placeholder="Contoh: Jago, SeaBank, Pluang..."
+                    placeholderTextColor={colors.textMuted}
+                    autoFocus
+                  />
+
+                  {brandForm.mode === 'add' && (
+                    <>
+                      <Text style={[styles.brandFormSuggestion, { color: colors.textMuted }]}>
+                        Saran pilar: {pillarLabel(brandForm.tipe)} — boleh diubah
+                      </Text>
+                      <View style={styles.pillarSegmentRow}>
+                        {BRAND_PILLARS.map((p) => {
+                          const active = brandForm.tipe === p.key;
+                          return (
+                            <TouchableOpacity
+                              key={p.key}
+                              style={[
+                                styles.pillarSegmentBtn,
+                                {
+                                  backgroundColor: active
+                                    ? colors.isDark ? '#2D6A4F' : colors.primary
+                                    : 'transparent',
+                                  borderColor: active
+                                    ? colors.isDark ? colors.secondary : colors.primary
+                                    : colors.border,
+                                },
+                              ]}
+                              onPress={() =>
+                                setBrandForm((prev) => (prev ? { ...prev, tipe: p.key } : prev))
+                              }
+                              activeOpacity={0.8}
+                            >
+                              <Text
+                                style={[
+                                  styles.pillarSegmentText,
+                                  { color: active ? '#FFFFFF' : colors.textSecondary },
+                                ]}
+                              >
+                                {p.label}
+                              </Text>
+                            </TouchableOpacity>
+                          );
+                        })}
+                      </View>
+                    </>
+                  )}
+
+                  <View style={styles.brandFormActions}>
+                    <TouchableOpacity
+                      style={[styles.brandFormBtn, { borderColor: colors.border }]}
+                      onPress={() => setBrandForm(null)}
+                      activeOpacity={0.75}
+                    >
+                      <Text style={[styles.brandFormBtnText, { color: colors.textSecondary }]}>
+                        Batal
+                      </Text>
+                    </TouchableOpacity>
+                    <TouchableOpacity
+                      style={[
+                        styles.brandFormBtn,
+                        styles.brandFormBtnPrimary,
+                        { backgroundColor: colors.isDark ? '#2D6A4F' : colors.primary },
+                      ]}
+                      onPress={submitBrandForm}
+                      activeOpacity={0.85}
+                    >
+                      <Text style={[styles.brandFormBtnText, { color: '#FFFFFF' }]}>
+                        {brandForm.mode === 'add' ? 'Tambah Merk' : 'Simpan Nama'}
+                      </Text>
+                    </TouchableOpacity>
+                  </View>
+                </View>
+              )}
+
               <Text style={[styles.label, { color: colors.textSecondary }]}>
-                Nama Akun (Bank / E-Wallet / Investasi) *
+                Nama Akun *
               </Text>
               <TextInput
                 style={[
@@ -485,44 +646,36 @@ export const AutoPortfolioModal: React.FC<AutoPortfolioModalProps> = ({
                 placeholderTextColor={colors.textMuted}
               />
 
-              <Text style={[styles.label, { color: colors.textSecondary }]}>Pilar Portofolio *</Text>
-              <View style={styles.catGrid}>
-                {PILLAR_OPTIONS.map((p) => {
+              {/* Pilar: a discreet segment with the suggestion pre-filled, not a
+                  required chip row. It still drives accounts.tipe. */}
+              <Text style={[styles.label, { color: colors.textSecondary }]}>
+                Pilar Portofolio
+                {isOverridden ? ' (diubah dari saran)' : ` (saran: ${pillarLabel(suggestion)})`}
+              </Text>
+              <View style={styles.pillarSegmentRow}>
+                {BRAND_PILLARS.map((p) => {
                   const active = tipe === p.key;
                   return (
                     <TouchableOpacity
                       key={p.key}
                       style={[
-                        styles.catChip,
+                        styles.pillarSegmentBtn,
                         {
                           backgroundColor: active
-                            ? colors.isDark
-                              ? '#2D6A4F'
-                              : colors.primary
-                            : colors.isDark
-                            ? '#242426'
-                            : colors.surface,
+                            ? colors.isDark ? '#2D6A4F' : colors.primary
+                            : 'transparent',
                           borderColor: active
-                            ? colors.isDark
-                              ? colors.secondary
-                              : colors.primary
+                            ? colors.isDark ? colors.secondary : colors.primary
                             : colors.border,
                         },
                       ]}
                       onPress={() => setTipe(p.key)}
-                      activeOpacity={0.75}
+                      activeOpacity={0.8}
                     >
-                      <CategoryIconBadge
-                        categoryOrType={p.label}
-                        size={22}
-                        iconSize={12}
-                        borderRadius={6}
-                      />
                       <Text
                         style={[
-                          styles.catChipText,
+                          styles.pillarSegmentText,
                           { color: active ? '#FFFFFF' : colors.textSecondary },
-                          active && { fontFamily: FONT.bold },
                         ]}
                       >
                         {p.label}
@@ -825,6 +978,88 @@ const styles = StyleSheet.create({
     textTransform: 'uppercase',
     marginBottom: 6,
     marginTop: 2,
+  },
+  hintText: {
+    fontFamily: FONT.regular,
+    fontSize: 11,
+    lineHeight: 16,
+    marginBottom: 8,
+  },
+  customDot: {
+    width: 5,
+    height: 5,
+    borderRadius: 2.5,
+    backgroundColor: '#52B788',
+  },
+  addBrandChip: {
+    borderStyle: 'dashed',
+  },
+  customBrandRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingVertical: 8,
+    borderBottomWidth: 1,
+  },
+  brandActionBtn: {
+    width: 30,
+    height: 30,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  brandFormBox: {
+    borderWidth: 1,
+    borderRadius: 14,
+    padding: 12,
+    gap: 8,
+    marginBottom: 8,
+  },
+  brandFormTitle: {
+    fontFamily: FONT.bold,
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  brandFormSuggestion: {
+    fontFamily: FONT.regular,
+    fontSize: 11,
+  },
+  pillarSegmentRow: {
+    flexDirection: 'row',
+    gap: 6,
+  },
+  pillarSegmentBtn: {
+    flex: 1,
+    height: 34,
+    borderRadius: 9,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  pillarSegmentText: {
+    fontFamily: FONT.semiBold,
+    fontSize: 11,
+    fontWeight: '600',
+  },
+  brandFormActions: {
+    flexDirection: 'row',
+    gap: 8,
+    marginTop: 2,
+  },
+  brandFormBtn: {
+    flex: 1,
+    height: 40,
+    borderRadius: 10,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  brandFormBtnPrimary: {
+    borderWidth: 0,
+  },
+  brandFormBtnText: {
+    fontFamily: FONT.semiBold,
+    fontSize: 13,
+    fontWeight: '600',
   },
   catChip: {
     flexDirection: 'row',
