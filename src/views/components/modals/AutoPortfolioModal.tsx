@@ -1,6 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
-  Alert,
   Image,
   KeyboardAvoidingView,
   Modal,
@@ -31,6 +30,7 @@ import {
 } from '../../../controllers/useAutoPortfolioScan';
 import { useAccountBrands } from '../../../controllers/useAccountBrands';
 import { AiPhaseList } from './AiPhaseList';
+import { showFinoraToast } from '../feedback/FinoraFeedback';
 import { formatRupiahInput, parseRupiahInput } from '../../../utils/currency';
 import { CategoryIconBadge } from '../icons/CategoryIconBadge';
 
@@ -132,7 +132,7 @@ export const AutoPortfolioModal: React.FC<AutoPortfolioModalProps> = ({
         : brandStore.rename(brandForm.original, brandForm.name);
 
     if (!result.ok) {
-      Alert.alert('Merk Tidak Tersimpan', result.error);
+      showFinoraToast({ title: 'Merk Tidak Tersimpan', message: result.error ?? 'Coba lagi.', variant: 'error' });
       return;
     }
 
@@ -147,7 +147,7 @@ export const AutoPortfolioModal: React.FC<AutoPortfolioModalProps> = ({
   const confirmRemoveBrand = (brandName: string) => {
     const result = brandStore.remove(brandName, accounts);
     if (!result.ok) {
-      Alert.alert('Merk Tidak Dapat Dihapus', result.error);
+      showFinoraToast({ title: 'Merk Tidak Dapat Dihapus', message: result.error ?? 'Coba lagi.', variant: 'error' });
     }
   };
 
@@ -155,7 +155,11 @@ export const AutoPortfolioModal: React.FC<AutoPortfolioModalProps> = ({
     const cleanName = namaAkun.trim();
     const GENERIC = ['bank', 'ewallet', 'e-wallet', 'investasi'];
     if (!cleanName || GENERIC.includes(cleanName.toLowerCase())) {
-      Alert.alert('Nama Akun Tidak Valid', 'Gunakan nama spesifik, contoh: BCA, GoPay, Bibit.');
+      showFinoraToast({
+        title: 'Nama Akun Tidak Valid',
+        message: 'Gunakan nama spesifik, contoh: BCA, GoPay, Bibit.',
+        variant: 'error',
+      });
       return;
     }
     const num = parseRupiahInput(saldoStr);

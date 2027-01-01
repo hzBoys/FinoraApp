@@ -1,7 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
-  Alert,
   KeyboardAvoidingView,
   Modal,
   Platform,
@@ -15,6 +14,7 @@ import {
 import { useThemeContext } from '../../../context/ThemeContext';
 import { useAuthContext } from '../../../context/AuthContext';
 import { FONT } from '../../../constants/typography';
+import { showFinoraDialog, showFinoraToast } from '../feedback/FinoraFeedback';
 import { LAYOUT } from '../../../constants/theme';
 import { Ionicons } from '@expo/vector-icons';
 
@@ -89,10 +89,11 @@ export const ForgotPasswordModal: React.FC<ForgotPasswordModalProps> = ({
 
     setCountdown(60);
     setStep('verify');
-    Alert.alert(
-      'Kode OTP Terkirim',
-      `Kode verifikasi 6 digit telah dikirimkan ke ${cleanEmail}. Periksa kotak masuk atau spam email Anda.`
-    );
+    showFinoraToast({
+      title: 'Kode OTP Terkirim',
+      message: `Kode verifikasi 6 digit telah dikirimkan ke ${cleanEmail}. Periksa kotak masuk atau spam email Anda.`,
+      variant: 'success',
+    });
   };
 
   // Step 2: Verify OTP & Set New Password
@@ -124,14 +125,16 @@ export const ForgotPasswordModal: React.FC<ForgotPasswordModalProps> = ({
       return;
     }
 
-    Alert.alert('Kata Sandi Berhasil Diperbarui', res.message, [
-      {
-        text: 'Masuk Sekarang',
-        onPress: () => {
-          onClose();
-        },
+    // Its button does something (closes the sheet), so it stays a dialog.
+    showFinoraDialog({
+      title: 'Kata Sandi Berhasil Diperbarui',
+      message: res.message,
+      confirmLabel: 'Masuk Sekarang',
+      cancelLabel: null,
+      onConfirm: () => {
+        onClose();
       },
-    ]);
+    });
   };
 
   const handleResend = async () => {
@@ -141,7 +144,11 @@ export const ForgotPasswordModal: React.FC<ForgotPasswordModalProps> = ({
     await resetPassword(email);
     setIsLoading(false);
     setCountdown(60);
-    Alert.alert('Kode Terkirim Ulang', `Kode OTP baru telah dikirim ke ${email}.`);
+    showFinoraToast({
+      title: 'Kode Terkirim Ulang',
+      message: `Kode OTP baru telah dikirim ke ${email}.`,
+      variant: 'success',
+    });
   };
 
   return (

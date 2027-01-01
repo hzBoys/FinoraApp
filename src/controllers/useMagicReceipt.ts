@@ -1,5 +1,4 @@
 import { useRef, useState } from 'react';
-import { Alert } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
 import { Tx } from '../models/types';
 import {
@@ -11,6 +10,7 @@ import { processReceiptWithOCR } from '../services/ocrService';
 import { isSupabaseConfigured } from '../services/supabase';
 import { resolveImagePayload, storageService } from '../services/db/storageService';
 import { scanService } from '../services/db/scanService';
+import { showFinoraDialog, showFinoraToast } from '../views/components/feedback/FinoraFeedback';
 
 export type MagicReceiptStep = 'idle' | 'processing' | 'review';
 
@@ -58,7 +58,7 @@ export function useMagicReceipt(
     if (providedFileSize && providedFileSize > 0) {
       const check = validateReceiptFile(providedFileSize, mimeCandidate);
       if (!check.valid) {
-        Alert.alert('File Tidak Valid', check.error);
+        showFinoraToast({ title: 'File Tidak Valid', message: check.error ?? 'Format atau ukuran file tidak didukung.', variant: 'error' });
         return;
       }
     }
@@ -80,7 +80,7 @@ export function useMagicReceipt(
       );
       if (!sizeValidation.valid) {
         setStep('idle');
-        Alert.alert('File Tidak Valid', sizeValidation.error);
+        showFinoraToast({ title: 'File Tidak Valid', message: sizeValidation.error ?? 'Format atau ukuran file tidak didukung.', variant: 'error' });
         return;
       }
 
@@ -125,7 +125,16 @@ export function useMagicReceipt(
             status: 'failed',
           });
         }
-        Alert.alert('Pemindaian Struk Gagal', errMsg);
+        setStep('idle');
+        showFinoraDialog({
+          title: 'Pemindaian Struk Gagal',
+          message: errMsg,
+          confirmLabel: 'Coba Lagi',
+          cancelLabel: 'Tutup',
+          onConfirm: () => {
+            void processReceiptAsset(imageUri, providedBase64, providedMimeType, providedFileSize);
+          },
+        });
         return;
       }
 
@@ -163,10 +172,15 @@ export function useMagicReceipt(
       setStep('review');
     } catch (err: any) {
       setStep('idle');
-      Alert.alert(
-        'Pemindaian Struk Gagal',
-        err?.message || 'Pastikan koneksi internet aktif dan foto struk terlihat jelas.'
-      );
+      showFinoraDialog({
+        title: 'Pemindaian Struk Gagal',
+        message: err?.message || 'Pastikan koneksi internet aktif dan foto struk terlihat jelas.',
+        confirmLabel: 'Coba Lagi',
+        cancelLabel: 'Tutup',
+        onConfirm: () => {
+          void processReceiptAsset(imageUri, providedBase64, providedMimeType, providedFileSize);
+        },
+      });
     }
   };
 
@@ -175,7 +189,11 @@ export function useMagicReceipt(
       try {
         const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
         if (!permission.granted) {
-          Alert.alert('Izin Ditolak', 'Finora membutuhkan akses galeri untuk membaca struk.');
+          showFinoraToast({
+            title: 'Izin Ditolak',
+            message: 'Finora membutuhkan akses galeri untuk membaca struk.',
+            variant: 'error',
+          });
           return;
         }
         const result = await ImagePicker.launchImageLibraryAsync({
@@ -194,10 +212,10 @@ export function useMagicReceipt(
           );
         }
       } catch {
-        Alert.alert('Gagal', 'Terjadi kendala saat membuka galeri foto.');
+        showFinoraToast({ title: 'Gagal', message: 'Terjadi kendala saat membuka galeri foto.', variant: 'error' });
       }
     } else {
-      Alert.alert('Tidak Didukung', 'Fitur galeri tidak tersedia pada perangkat ini.');
+      showFinoraToast({ title: 'Tidak Didukung', message: 'Fitur galeri tidak tersedia pada perangkat ini.', variant: 'error' });
     }
   };
 
@@ -206,7 +224,11 @@ export function useMagicReceipt(
       try {
         const permission = await ImagePicker.requestCameraPermissionsAsync();
         if (!permission.granted) {
-          Alert.alert('Izin Kamera', 'Finora membutuhkan izin kamera untuk memotret struk.');
+          showFinoraToast({
+            title: 'Izin Kamera',
+            message: 'Finora membutuhkan izin kamera untuk memotret struk.',
+            variant: 'error',
+          });
           return;
         }
         const result = await ImagePicker.launchCameraAsync({
@@ -224,10 +246,10 @@ export function useMagicReceipt(
           );
         }
       } catch {
-        Alert.alert('Gagal', 'Kamera tidak dapat diakses.');
+        showFinoraToast({ title: 'Gagal', message: 'Kamera tidak dapat diakses.', variant: 'error' });
       }
     } else {
-      Alert.alert('Tidak Didukung', 'Fitur kamera tidak tersedia pada perangkat ini.');
+      showFinoraToast({ title: 'Tidak Didukung', message: 'Fitur kamera tidak tersedia pada perangkat ini.', variant: 'error' });
     }
   };
 
@@ -263,10 +285,11 @@ export function useMagicReceipt(
       void scanService.linkScanToTransaction(scanIdToLink, savedTxId);
     }
 
-    Alert.alert(
-      'Transaksi Berhasil Disimpan',
-      `Struk dari "${merchant}" sebesar Rp${nominal.toLocaleString('id-ID')} otomatis tercatat ke kategori ${kategori}.`
-    );
+    showFinoraToast({
+      title: 'Transaksi Berhasil Disimpan',
+      message: `Struk dari "${merchant}" sebesar Rp${nominal.toLocaleString('id-ID')} otomatis tercatat ke kategori ${kategori}.`,
+      variant: 'success',
+    });
   };
 
   return {

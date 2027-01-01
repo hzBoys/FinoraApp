@@ -70,7 +70,11 @@ export function enqueueRoleOverrideWrite(
   return settled;
 }
 
-export function useTransactions(userId?: string | number) {
+export function useTransactions(
+  userId?: string | number,
+  /** Accounts already loaded for this user; used to resolve account_id -> UUID. */
+  knownAccounts: readonly { account_id: number | string }[] = []
+) {
   const [transactions, setTransactions] = useState<Tx[]>(INITIAL_TRANSACTIONS);
   const transactionGeneration = useRef(0);
   const roleMutationVersions = useRef(new Map<string | number, number>());
@@ -182,7 +186,11 @@ export function useTransactions(userId?: string | number) {
     setTransactions((prev) => [localTx, ...prev]);
 
     if (userId && typeof userId === 'string' && userId.includes('-')) {
-      const res = await transactionService.createTransactionAtomic(userId, newTx);
+      const res = await transactionService.createTransactionAtomic(
+        userId,
+        newTx,
+        knownAccounts
+      );
       if (res.transactionId) {
         setTransactions((prev) =>
           prev.map((item) =>

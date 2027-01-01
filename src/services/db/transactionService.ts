@@ -1,4 +1,5 @@
 import { supabase } from '../supabase';
+import { resolveTransactionAccount } from './accountUuid';
 import { FinancialRole, Tx } from '../../models/types';
 import { formatToDisplay, parseIsoOrDisplayDate } from '../../utils/date';
 
@@ -45,6 +46,8 @@ export type AtomicCreateTxResult = {
   accountId: string | null;
   newBalance: number | null;
   usedAtomicRpc: boolean;
+  /** The requested account has no server row, so no balance was moved. */
+  unattributedAccount?: boolean;
 };
 
 export type AtomicDeleteTxResult = {
@@ -114,12 +117,16 @@ export const transactionService = {
     }
   },
 
-  async createTransactionAtomic(userId: string, tx: Tx): Promise<AtomicCreateTxResult> {
+  async createTransactionAtomic(
+    userId: string,
+    tx: Tx,
+    knownAccounts: readonly { account_id: number | string }[] = []
+  ): Promise<AtomicCreateTxResult> {
     const parsedDate = parseIsoOrDisplayDate(tx.date);
-    const validAccountUuid =
-      tx.account_id && typeof tx.account_id === 'string' && tx.account_id.includes('-')
-        ? tx.account_id
-        : null;
+    // Numeric demo ids used to be dropped here, which made the RPC reject the
+    // call and store account_id: null — the balance never moved.
+    const resolved = resolveTransactionAccount(tx.account_id, knownAccounts);
+    const validAccountUuid = resolved.uuid;
 
     try {
       const { data, error } = await supabase.rpc('create_transaction_atomic', {
@@ -145,6 +152,7 @@ export const transactionService = {
               ? Number(data.new_balance)
               : null,
           usedAtomicRpc: true,
+          unattributedAccount: resolved.unattributed,
         };
       }
 
@@ -162,6 +170,7 @@ export const transactionService = {
       accountId: validAccountUuid,
       newBalance: null,
       usedAtomicRpc: false,
+      unattributedAccount: resolved.unattributed,
     };
   },
 

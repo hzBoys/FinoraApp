@@ -3,7 +3,6 @@ import * as SplashScreen from 'expo-splash-screen';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
-  Alert,
   NativeScrollEvent,
   NativeSyntheticEvent,
   Platform,
@@ -57,6 +56,11 @@ import { FinancialProfileModal } from './src/views/components/modals/FinancialPr
 import { FinancialOverviewModal } from './src/views/components/modals/FinancialOverviewModal';
 import { ClassifyTransactionModal } from './src/views/components/modals/ClassifyTransactionModal';
 import { GoalsManagerModal } from './src/views/components/modals/GoalsManagerModal';
+import {
+  FinoraFeedbackProvider,
+  showFinoraDialog,
+  showFinoraToast,
+} from './src/views/components/feedback/FinoraFeedback';
 
 import { LoginScreen } from './src/views/screens/LoginScreen';
 import { RegisterScreen } from './src/views/screens/RegisterScreen';
@@ -154,23 +158,6 @@ function MainApp() {
 
   // Controllers
   const {
-    transactions,
-    filtered,
-    query,
-    setQuery,
-    activeCat,
-    setActiveCat,
-    totalIn,
-    totalConsumptionOut,
-    filteredIn,
-    filteredOut,
-    recentTransactions,
-    addTransaction,
-    removeTransaction,
-    updateTransactionRole,
-  } = useTransactions(currentUser.id);
-
-  const {
     accounts,
     liveAccounts,
     isHydrating: isPortfolioHydrating,
@@ -185,16 +172,47 @@ function MainApp() {
     deductAccountBalance,
   } = usePortfolio(currentUser.id);
 
+  const {
+    transactions,
+    filtered,
+    query,
+    setQuery,
+    activeCat,
+    setActiveCat,
+    totalIn,
+    totalConsumptionOut,
+    filteredIn,
+    filteredOut,
+    recentTransactions,
+    addTransaction,
+    removeTransaction,
+    updateTransactionRole,
+  } = useTransactions(currentUser.id, accounts);
+
   const handleTransactionAdded = async (newTx: Tx) => {
     const targetAccountId = newTx.account_id ?? (accounts.length > 0 ? accounts[0].account_id : 1);
     const txWithAccount: Tx = { ...newTx, account_id: targetAccountId };
     const isRemoteUser = typeof currentUser.id === 'string' && currentUser.id.includes('-');
 
-    deductAccountBalance(targetAccountId, txWithAccount.amount, txWithAccount.income, isRemoteUser);
+    // A remote user's balance is authoritative from the server: the RPC returns
+    // new_balance, and optimistically subtracting locally first would show a
+    // figure the database never agreed to. Local/demo keeps the local estimate.
+    if (!isRemoteUser) {
+      deductAccountBalance(targetAccountId, txWithAccount.amount, txWithAccount.income, false);
+    }
     const res = await addTransaction(txWithAccount);
 
     if (isRemoteUser) {
-      if (res.usedAtomicRpc && res.newBalance !== null && res.accountId) {
+      if (res.unattributedAccount) {
+        // The account has no server row, so nothing moved. Say so instead of
+        // showing a balance change that did not happen.
+        showFinoraToast({
+          title: 'Saldo Tidak Berubah',
+          message:
+            'Akun ini belum tersinkron ke server, jadi transaksi tersimpan tanpa memotong saldo akun. Pilih akun lain atau muat ulang aplikasi.',
+          variant: 'error',
+        });
+      } else if (res.usedAtomicRpc && res.newBalance !== null && res.accountId) {
         syncAccountBalanceLocal(res.accountId, res.newBalance);
       } else if (
         !res.usedAtomicRpc &&
@@ -221,7 +239,11 @@ function MainApp() {
     const res = await removeTransaction(tx.id);
     if (!res.deleted) {
       // useTransactions already restored the row; tell the user why it is back.
-      Alert.alert('Gagal Menghapus', 'Transaksi tidak terhapus di server. Periksa koneksi lalu coba lagi.');
+      showFinoraToast({
+        title: 'Gagal Menghapus',
+        message: 'Transaksi tidak terhapus di server. Periksa koneksi lalu coba lagi.',
+        variant: 'error',
+      });
       return;
     }
     if (isRemoteUser && res.accountId && res.newBalance !== null) {
@@ -334,7 +356,11 @@ function MainApp() {
       try {
         const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
         if (!permission.granted) {
-          Alert.alert('Izin Galeri', 'Finora memerlukan akses galeri foto untuk mengubah profil.');
+          showFinoraToast({
+            title: 'Izin Galeri',
+            message: 'Finora memerlukan akses galeri foto untuk mengubah profil.',
+            variant: 'error',
+          });
           return;
         }
         const result = await ImagePicker.launchImageLibraryAsync({
@@ -363,15 +389,24 @@ function MainApp() {
           }
         }
       } catch {
-        Alert.alert('Gagal', 'Terjadi kendala saat memilih foto.');
+        showFinoraToast({ title: 'Gagal', message: 'Terjadi kendala saat memilih foto.', variant: 'error' });
       }
     } else {
-      Alert.alert(
-        'Foto Profil',
-        'Pilih opsi foto profil demo atau hapus foto.',
-        [
+      showFinoraDialog({
+        title: 'Foto Profil',
+        message: 'Pilih opsi foto profil demo atau hapus foto.',
+        actions: [
+          ...(currentUser.avatarUri
+            ? [
+                {
+                  label: 'Hapus Foto (Gunakan Inisial)',
+                  style: 'destructive' as const,
+                  onPress: () => updateCurrentUser({ avatarUri: null }),
+                },
+              ]
+            : []),
           {
-            text: 'Avatar Ilustrasi 1',
+            label: 'Avatar Ilustrasi 1',
             onPress: () =>
               updateCurrentUser({
                 avatarUri:
@@ -379,25 +414,15 @@ function MainApp() {
               }),
           },
           {
-            text: 'Avatar Ilustrasi 2',
+            label: 'Avatar Ilustrasi 2',
             onPress: () =>
               updateCurrentUser({
                 avatarUri:
                   'https://images.unsplash.com/photo-1494790108377-be9c29b29330?w=300&auto=format&fit=crop&q=80',
               }),
           },
-          ...(currentUser.avatarUri
-            ? [
-                {
-                  text: 'Hapus Foto (Gunakan Inisial)',
-                  style: 'destructive' as const,
-                  onPress: () => updateCurrentUser({ avatarUri: null }),
-                },
-              ]
-            : []),
-          { text: 'Batal', style: 'cancel' as const },
-        ]
-      );
+        ],
+      });
     }
   };
 
@@ -701,7 +726,11 @@ function MainApp() {
           if (await updateTransactionRole(tx.id, role, goalId)) {
             setClassifyingTx(null);
           } else {
-            Alert.alert('Klasifikasi Gagal Disimpan', 'Coba lagi beberapa saat lagi.');
+            showFinoraToast({
+              title: 'Klasifikasi Gagal Disimpan',
+              message: 'Coba lagi beberapa saat lagi.',
+              variant: 'error',
+            });
           }
         }}
         bottomSafeInset={insets.bottom}
@@ -757,11 +786,16 @@ export default function App() {
   return (
     <SafeAreaProvider>
       <ThemeProvider>
-        <AuthProvider>
-          <AuthGate>
-            <MainApp />
-          </AuthGate>
-        </AuthProvider>
+        {/* Inside ThemeProvider (the dialog and toast use theme colors) and
+            outside AuthProvider, so a message can render even when the auth
+            session itself is what failed. */}
+        <FinoraFeedbackProvider>
+          <AuthProvider>
+            <AuthGate>
+              <MainApp />
+            </AuthGate>
+          </AuthProvider>
+        </FinoraFeedbackProvider>
       </ThemeProvider>
     </SafeAreaProvider>
   );

@@ -1,6 +1,5 @@
 import React, { useMemo, useState } from 'react';
 import {
-  Alert,
   ScrollView,
   StyleSheet,
   Text,
@@ -18,6 +17,7 @@ import { CategoryIconBadge } from '../components/icons/CategoryIconBadge';
 import { DateRangeFilterModal, DateRangeValue } from '../components/modals/DateRangeFilterModal';
 import { ClassifyTransactionModal } from '../components/modals/ClassifyTransactionModal';
 import { parseIsoOrDisplayDate } from '../../utils/date';
+import { showFinoraToast } from '../components/feedback/FinoraFeedback';
 import { Ionicons } from '@expo/vector-icons';
 
 const FILTER_CATS = [
@@ -302,7 +302,11 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
             if (!onUpdateTransactionRole || (await onUpdateTransactionRole(tx.id, role, goalId)) !== false) {
               setClassifyingTx(null);
             } else {
-              Alert.alert('Klasifikasi Gagal Disimpan', 'Coba lagi beberapa saat lagi.');
+              showFinoraToast({
+                title: 'Klasifikasi Gagal Disimpan',
+                message: 'Coba lagi beberapa saat lagi.',
+                variant: 'error',
+              });
             }
           }}
           bottomSafeInset={bottomSafeInset}

@@ -1,5 +1,4 @@
 import { useState } from 'react';
-import { Alert } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
 import { Account, AccountType } from '../models/types';
 import { validateReceiptFile } from './services/magicReceiptService';
@@ -10,6 +9,7 @@ import {
 import { isSupabaseConfigured } from '../services/supabase';
 import { resolveImagePayload, storageService } from '../services/db/storageService';
 import { scanService } from '../services/db/scanService';
+import { showFinoraDialog, showFinoraToast } from '../views/components/feedback/FinoraFeedback';
 
 export type AutoPortfolioStep = 'idle' | 'processing' | 'review';
 export type AutoPortfolioMode = 'scan' | 'manage';
@@ -28,6 +28,11 @@ const MOCK_BALANCE_SAMPLES: OCRBalanceResult[] = [
   { nama_akun: 'GoPay', tipe: 'ewallet', saldo: 685000, ringkasan_ocr: 'GoPay Saldo Utama Rp 685.000' },
   { nama_akun: 'Bibit', tipe: 'investasi', saldo: 3150000, ringkasan_ocr: 'Portofolio Bibit Reksadana Rp 3.150.000' },
 ];
+
+/** Demo-only sample pick, kept out of the hook body so it is not run during render. */
+function pickMockBalanceSample(): OCRBalanceResult {
+  return MOCK_BALANCE_SAMPLES[Math.floor(Math.random() * MOCK_BALANCE_SAMPLES.length)];
+}
 
 export function useAutoPortfolioScan(
   onBalanceSaved: (namaAkun: string, tipe: AccountType, nominalSaldo: number) => Promise<Account | null> | void,
@@ -68,7 +73,7 @@ export function useAutoPortfolioScan(
     if (providedFileSize && providedFileSize > 0) {
       const check = validateReceiptFile(providedFileSize, mimeCandidate);
       if (!check.valid) {
-        Alert.alert('File Tidak Valid', check.error);
+        showFinoraToast({ title: 'File Tidak Valid', message: check.error ?? 'Format atau ukuran file tidak didukung.', variant: 'error' });
         return;
       }
     }
@@ -90,14 +95,13 @@ export function useAutoPortfolioScan(
       if (!sizeValidation.valid) {
         setStep('idle');
         setOcrPhase('reading');
-        Alert.alert('File Tidak Valid', sizeValidation.error);
+        showFinoraToast({ title: 'File Tidak Valid', message: sizeValidation.error ?? 'Format atau ukuran file tidak didukung.', variant: 'error' });
         return;
       }
 
       if (!isSupabaseConfigured) {
         if (!isRemoteUser) {
-          const sample = MOCK_BALANCE_SAMPLES[Math.floor(Math.random() * MOCK_BALANCE_SAMPLES.length)];
-          setExtractedBalance(sample);
+          setExtractedBalance(pickMockBalanceSample());
           setStep('review');
           return;
         }
@@ -133,7 +137,15 @@ export function useAutoPortfolioScan(
             status: 'failed',
           });
         }
-        Alert.alert('Pemindaian Saldo Gagal', errMsg);
+        showFinoraDialog({
+          title: 'Pemindaian Saldo Gagal',
+          message: errMsg,
+          confirmLabel: 'Coba Lagi',
+          cancelLabel: 'Tutup',
+          onConfirm: () => {
+            void processBalanceAsset(imageUri, providedBase64, providedMimeType, providedFileSize);
+          },
+        });
         return;
       }
 
@@ -175,10 +187,15 @@ export function useAutoPortfolioScan(
     } catch (err: any) {
       setStep('idle');
       setOcrPhase('reading');
-      Alert.alert(
-        'Pemindaian Saldo Gagal',
-        err?.message || 'Pastikan screenshot menampilkan nama aplikasi dan nominal saldo dengan jelas.'
-      );
+      showFinoraDialog({
+        title: 'Pemindaian Saldo Gagal',
+        message: err?.message || 'Pastikan screenshot menampilkan nama aplikasi dan nominal saldo dengan jelas.',
+        confirmLabel: 'Coba Lagi',
+        cancelLabel: 'Tutup',
+        onConfirm: () => {
+          void processBalanceAsset(imageUri, providedBase64, providedMimeType, providedFileSize);
+        },
+      });
     }
   };
 
@@ -187,7 +204,11 @@ export function useAutoPortfolioScan(
       try {
         const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
         if (!permission.granted) {
-          Alert.alert('Izin Ditolak', 'Finora membutuhkan akses galeri untuk membaca screenshot saldo.');
+          showFinoraToast({
+            title: 'Izin Ditolak',
+            message: 'Finora membutuhkan akses galeri untuk membaca screenshot saldo.',
+            variant: 'error',
+          });
           return;
         }
         const result = await ImagePicker.launchImageLibraryAsync({
@@ -206,10 +227,10 @@ export function useAutoPortfolioScan(
           );
         }
       } catch {
-        Alert.alert('Gagal', 'Terjadi kendala saat membuka galeri foto.');
+        showFinoraToast({ title: 'Gagal', message: 'Terjadi kendala saat membuka galeri foto.', variant: 'error' });
       }
     } else {
-      Alert.alert('Tidak Didukung', 'Fitur galeri tidak tersedia pada perangkat ini.');
+      showFinoraToast({ title: 'Tidak Didukung', message: 'Fitur galeri tidak tersedia pada perangkat ini.', variant: 'error' });
     }
   };
 
@@ -218,7 +239,11 @@ export function useAutoPortfolioScan(
       try {
         const permission = await ImagePicker.requestCameraPermissionsAsync();
         if (!permission.granted) {
-          Alert.alert('Izin Kamera', 'Finora membutuhkan izin kamera untuk memotret layar saldo.');
+          showFinoraToast({
+            title: 'Izin Kamera',
+            message: 'Finora membutuhkan izin kamera untuk memotret layar saldo.',
+            variant: 'error',
+          });
           return;
         }
         const result = await ImagePicker.launchCameraAsync({
@@ -236,10 +261,10 @@ export function useAutoPortfolioScan(
           );
         }
       } catch {
-        Alert.alert('Gagal', 'Kamera tidak dapat diakses.');
+        showFinoraToast({ title: 'Gagal', message: 'Kamera tidak dapat diakses.', variant: 'error' });
       }
     } else {
-      Alert.alert('Tidak Didukung', 'Fitur kamera tidak tersedia pada perangkat ini.');
+      showFinoraToast({ title: 'Tidak Didukung', message: 'Fitur kamera tidak tersedia pada perangkat ini.', variant: 'error' });
     }
   };
 
@@ -252,10 +277,11 @@ export function useAutoPortfolioScan(
     const safeNominal = Math.max(0, Math.round(nominalSaldo));
     reset();
     await onBalanceSaved(cleanName, tipe, safeNominal);
-    Alert.alert(
-      'Portofolio Diperbarui',
-      `Saldo akun "${cleanName}" berhasil disinkronkan menjadi Rp${safeNominal.toLocaleString('id-ID')}.`
-    );
+    showFinoraToast({
+      title: 'Portofolio Diperbarui',
+      message: `Saldo akun "${cleanName}" berhasil disinkronkan menjadi Rp${safeNominal.toLocaleString('id-ID')}.`,
+      variant: 'success',
+    });
   };
 
   return {

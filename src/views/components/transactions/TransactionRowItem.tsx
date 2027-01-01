@@ -1,10 +1,11 @@
 import React from 'react';
-import { Alert, Platform, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { useThemeContext } from '../../../context/ThemeContext';
 import { FONT } from '../../../constants/typography';
 import { FinancialRole, Tx } from '../../../models/types';
 import { resolveEffectiveRole } from '../../../services/financialCalculationEngine';
 import { CategoryIconBadge } from '../icons/CategoryIconBadge';
+import { showFinoraDialog } from '../feedback/FinoraFeedback';
 
 type TransactionRowItemProps = {
   tx: Tx;
@@ -90,20 +91,16 @@ export const TransactionRowItem: React.FC<TransactionRowItemProps> = ({
   const handleLongPress = () => {
     if (!onDelete) return;
     const msg = `Hapus "${tx.name}" sebesar Rp${tx.amount.toLocaleString('id-ID')} dan kembalikan mutasi ke saldo akun?`;
-    if (Platform.OS === 'web' && typeof window !== 'undefined' && typeof window.confirm === 'function') {
-      if (window.confirm(msg)) {
-        onDelete(tx);
-      }
-      return;
-    }
-    Alert.alert('Hapus Transaksi', msg, [
-      { text: 'Batal', style: 'cancel' },
-      {
-        text: 'Hapus',
-        style: 'destructive',
-        onPress: () => onDelete(tx),
-      },
-    ]);
+    // Previously fell back to window.confirm on web; the Finora dialog works on
+    // every platform, so the web-only branch is gone.
+    showFinoraDialog({
+      title: 'Hapus Transaksi',
+      message: msg,
+      confirmLabel: 'Hapus',
+      cancelLabel: 'Batal',
+      destructive: true,
+      onConfirm: () => onDelete(tx),
+    });
   };
 
   const rowContent = (

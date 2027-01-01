@@ -1,6 +1,5 @@
 import React, { useState } from 'react';
 import {
-  Alert,
   KeyboardAvoidingView,
   Modal,
   Platform,
@@ -15,6 +14,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useThemeContext } from '../../../context/ThemeContext';
 import { LAYOUT } from '../../../constants/theme';
 import { FONT } from '../../../constants/typography';
+import { showFinoraDialog } from '../feedback/FinoraFeedback';
 import {
   FinancialGoal,
   GoalInput,
@@ -167,24 +167,20 @@ export const GoalsManagerModal: React.FC<GoalsManagerModalProps> = ({
   };
 
   const handleDelete = (goal: GoalWithProjection) => {
-    Alert.alert(
-      'Hapus Target Finansial',
-      `Apakah kamu yakin ingin menghapus target "${goal.name}"? Transaksi yang sudah terhubung akan tetap aman.`,
-      [
-        { text: 'Batal', style: 'cancel' },
-        {
-          text: 'Hapus',
-          style: 'destructive',
-          onPress: async () => {
-            await onDeleteGoal(goal.id);
-            if (editingGoal?.id === goal.id) {
-              resetForm();
-              setMode('list');
-            }
-          },
-        },
-      ]
-    );
+    showFinoraDialog({
+      title: 'Hapus Target Finansial',
+      message: `Apakah kamu yakin ingin menghapus target "${goal.name}"? Transaksi yang sudah terhubung akan tetap aman.`,
+      confirmLabel: 'Hapus',
+      cancelLabel: 'Batal',
+      destructive: true,
+      onConfirm: async () => {
+        await onDeleteGoal(goal.id);
+        if (editingGoal?.id === goal.id) {
+          resetForm();
+          setMode('list');
+        }
+      },
+    });
   };
 
   return (

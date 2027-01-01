@@ -1,7 +1,6 @@
 import React, { useState } from 'react';
 import {
   ActivityIndicator,
-  Alert,
   Image,
   ScrollView,
   StyleSheet,
@@ -17,6 +16,7 @@ import { Account, ThemeMode, UserProfile } from '../../models/types';
 import { Ionicons } from '@expo/vector-icons';
 import { CategoryIconBadge } from '../components/icons/CategoryIconBadge';
 import { AccountPortfolioSection } from '../components/profile/AccountPortfolioSection';
+import { showFinoraDialog } from '../components/feedback/FinoraFeedback';
 
 type ProfileScreenProps = {
   user: UserProfile;
@@ -70,22 +70,22 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
 
   const handleLogout = () => {
     if (isLoggingOut) return;
-    Alert.alert('Konfirmasi Keluar', 'Apakah Anda yakin ingin keluar dari akun Finora?', [
-      { text: 'Batal', style: 'cancel' },
-      {
-        text: 'Keluar',
-        style: 'destructive',
-        onPress: async () => {
-          // signOut is a network call; the button reported nothing while it ran.
-          setIsLoggingOut(true);
-          try {
-            await logout();
-          } finally {
-            setIsLoggingOut(false);
-          }
-        },
+    showFinoraDialog({
+      title: 'Konfirmasi Keluar',
+      message: 'Apakah Anda yakin ingin keluar dari akun Finora?',
+      confirmLabel: 'Keluar',
+      cancelLabel: 'Batal',
+      destructive: true,
+      onConfirm: async () => {
+        // signOut is a network call; the button reported nothing while it ran.
+        setIsLoggingOut(true);
+        try {
+          await logout();
+        } finally {
+          setIsLoggingOut(false);
+        }
       },
-    ]);
+    });
   };
 
   return (
@@ -261,7 +261,14 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
         <TouchableOpacity
           style={[styles.menuItem, styles.menuBorder, { borderBottomColor: colors.border }]}
           activeOpacity={0.7}
-          onPress={() => Alert.alert('Privasi & Keamanan', 'Data transaksi Anda dienkripsi dan disimpan secara privat.')}
+          onPress={() =>
+            showFinoraDialog({
+              title: 'Privasi & Keamanan',
+              message: 'Data transaksi Anda dienkripsi dan disimpan secara privat.',
+              confirmLabel: 'Mengerti',
+              cancelLabel: null,
+            })
+          }
         >
           <CategoryIconBadge categoryOrType="Privasi" size={30} iconSize={16} />
           <View style={{ flex: 1, paddingLeft: 4 }}>
@@ -274,7 +281,14 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
         <TouchableOpacity
           style={styles.menuItem}
           activeOpacity={0.7}
-          onPress={() => Alert.alert('PIN & Autentikasi', 'Fitur PIN dan Biometrik Finora aktif.')}
+          onPress={() =>
+            showFinoraDialog({
+              title: 'PIN & Autentikasi',
+              message: 'Fitur PIN dan Biometrik Finora aktif.',
+              confirmLabel: 'Mengerti',
+              cancelLabel: null,
+            })
+          }
         >
           <CategoryIconBadge categoryOrType="PIN" size={30} iconSize={16} />
           <View style={{ flex: 1, paddingLeft: 4 }}>
@@ -291,7 +305,14 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
         <TouchableOpacity
           style={[styles.menuItem, styles.menuBorder, { borderBottomColor: colors.border }]}
           activeOpacity={0.7}
-          onPress={() => Alert.alert('Pusat Bantuan', 'Silakan hubungi tim Finora di support@finora.app')}
+          onPress={() =>
+            showFinoraDialog({
+              title: 'Pusat Bantuan',
+              message: 'Silakan hubungi tim Finora di support@finora.app',
+              confirmLabel: 'Mengerti',
+              cancelLabel: null,
+            })
+          }
         >
           <CategoryIconBadge categoryOrType="Bantuan" size={30} iconSize={16} />
           <View style={{ flex: 1, paddingLeft: 4 }}>
@@ -304,7 +325,14 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
         <TouchableOpacity
           style={styles.menuItem}
           activeOpacity={0.7}
-          onPress={() => Alert.alert('Tentang Finora', 'Finora v1.0.0 — Asisten Finansial Pintar')}
+          onPress={() =>
+            showFinoraDialog({
+              title: 'Tentang Finora',
+              message: 'Finora v1.0.0 — Asisten Finansial Pintar',
+              confirmLabel: 'Mengerti',
+              cancelLabel: null,
+            })
+          }
         >
           <CategoryIconBadge categoryOrType="Tentang" size={30} iconSize={16} />
           <View style={{ flex: 1, paddingLeft: 4 }}>

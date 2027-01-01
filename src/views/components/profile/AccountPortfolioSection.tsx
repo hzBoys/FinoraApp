@@ -1,6 +1,5 @@
 import React, { useState } from 'react';
 import {
-  Alert,
   StyleSheet,
   Text,
   TextInput,
@@ -15,6 +14,7 @@ import { pillarLabel } from '../../../models/accountBrands';
 import { activeAccounts, archivedAccounts } from '../../../models/accountArchive';
 import { formatRupiahInput, parseRupiahInput } from '../../../utils/currency';
 import { CategoryIconBadge } from '../icons/CategoryIconBadge';
+import { showFinoraDialog, showFinoraToast } from '../feedback/FinoraFeedback';
 
 export type PortfolioAccountActions = {
   onUpdateBalance: (namaAkun: string, saldo: number) => Promise<unknown> | void;
@@ -75,7 +75,7 @@ export const AccountPortfolioSection: React.FC<Props> = ({
     if (editing.mode === 'saldo') {
       const amount = parseRupiahInput(inputValue);
       if (amount < 0) {
-        Alert.alert('Saldo Tidak Valid', 'Saldo tidak boleh negatif.');
+        showFinoraToast({ title: 'Saldo Tidak Valid', message: 'Saldo tidak boleh negatif.', variant: 'error' });
         return;
       }
       // Explicit action: the sheet closes on tap, the row updates optimistically.
@@ -86,21 +86,21 @@ export const AccountPortfolioSection: React.FC<Props> = ({
 
     const result = onRename(acc.account_id, inputValue);
     if (!result.ok) {
-      Alert.alert('Nama Tidak Tersimpan', result.error);
+      showFinoraToast({ title: 'Nama Tidak Tersimpan', message: result.error ?? 'Coba lagi.', variant: 'error' });
       return;
     }
     closeEditor();
   };
 
   const confirmArchive = (acc: Account) => {
-    Alert.alert(
-      'Arsipkan Akun',
-      `"${acc.nama_akun}" tidak lagi dihitung di total saldo dan tidak muncul saat mencatat transaksi. Riwayat transaksinya tetap aman dan bisa dipulihkan kapan saja.`,
-      [
-        { text: 'Batal', style: 'cancel' },
-        { text: 'Arsipkan', style: 'destructive', onPress: () => onArchive(acc.nama_akun) },
-      ]
-    );
+    showFinoraDialog({
+      title: 'Arsipkan Akun',
+      message: `"${acc.nama_akun}" tidak lagi dihitung di total saldo dan tidak muncul saat mencatat transaksi. Riwayat transaksinya tetap aman dan bisa dipulihkan kapan saja.`,
+      confirmLabel: 'Arsipkan',
+      cancelLabel: 'Batal',
+      destructive: true,
+      onConfirm: () => onArchive(acc.nama_akun),
+    });
   };
 
   const renderRow = (acc: Account, archivedRow: boolean) => {

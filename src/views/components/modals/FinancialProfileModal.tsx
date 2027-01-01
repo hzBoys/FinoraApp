@@ -8,7 +8,6 @@
 
 import React, { useState } from 'react';
 import {
-  Alert,
   KeyboardAvoidingView,
   Modal,
   Platform,
@@ -23,6 +22,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useThemeContext } from '../../../context/ThemeContext';
 import { LAYOUT } from '../../../constants/theme';
 import { FONT } from '../../../constants/typography';
+import { showFinoraToast } from '../feedback/FinoraFeedback';
 import {
   FinancialProfile,
   EmploymentStatus,
@@ -155,7 +155,11 @@ export const FinancialProfileModal: React.FC<FinancialProfileModalProps> = ({
       });
       setActiveStep(2);
     } catch (err) {
-      Alert.alert('Gagal menyimpan profil', err instanceof Error ? err.message : 'Silakan coba lagi.');
+      showFinoraToast({
+        title: 'Gagal menyimpan profil',
+        message: err instanceof Error ? err.message : 'Silakan coba lagi.',
+        variant: 'error',
+      });
     }
   };
 

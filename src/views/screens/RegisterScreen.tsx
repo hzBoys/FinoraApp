@@ -1,7 +1,6 @@
 import React, { useState } from 'react';
 import {
   ActivityIndicator,
-  Alert,
   Keyboard,
   KeyboardAvoidingView,
   Platform,
@@ -15,6 +14,7 @@ import {
 import { useThemeContext } from '../../context/ThemeContext';
 import { useAuthContext } from '../../context/AuthContext';
 import { FONT } from '../../constants/typography';
+import { showFinoraToast } from '../components/feedback/FinoraFeedback';
 import { LAYOUT } from '../../constants/theme';
 import { Ionicons } from '@expo/vector-icons';
 
@@ -41,31 +41,31 @@ export const RegisterScreen: React.FC<RegisterScreenProps> = ({ onGoToLogin }) =
     if (!nama.trim()) {
       const msg = 'Nama lengkap wajib diisi.';
       setError(msg);
-      Alert.alert('Pendaftaran Belum Berhasil', msg);
+      showFinoraToast({ title: 'Pendaftaran Belum Berhasil', message: msg, variant: 'error' });
       return;
     }
     if (!username.trim()) {
       const msg = 'Username wajib diisi.';
       setError(msg);
-      Alert.alert('Pendaftaran Belum Berhasil', msg);
+      showFinoraToast({ title: 'Pendaftaran Belum Berhasil', message: msg, variant: 'error' });
       return;
     }
     if (!email.trim() || !email.includes('@')) {
       const msg = 'Masukkan alamat email yang valid.';
       setError(msg);
-      Alert.alert('Pendaftaran Belum Berhasil', msg);
+      showFinoraToast({ title: 'Pendaftaran Belum Berhasil', message: msg, variant: 'error' });
       return;
     }
     if (password.length < 6) {
       const msg = 'Password minimal 6 karakter.';
       setError(msg);
-      Alert.alert('Pendaftaran Belum Berhasil', msg);
+      showFinoraToast({ title: 'Pendaftaran Belum Berhasil', message: msg, variant: 'error' });
       return;
     }
     if (password !== confirmPassword) {
       const msg = 'Konfirmasi password tidak cocok.';
       setError(msg);
-      Alert.alert('Pendaftaran Belum Berhasil', msg);
+      showFinoraToast({ title: 'Pendaftaran Belum Berhasil', message: msg, variant: 'error' });
       return;
     }
 
@@ -75,12 +75,13 @@ export const RegisterScreen: React.FC<RegisterScreenProps> = ({ onGoToLogin }) =
       if (!res.success) {
         const errorMsg = res.message || 'Pendaftaran gagal.';
         setError(errorMsg);
-        Alert.alert('Pendaftaran Belum Berhasil', errorMsg);
+        showFinoraToast({ title: 'Pendaftaran Belum Berhasil', message: errorMsg, variant: 'error' });
       } else {
-        Alert.alert(
-          'Pendaftaran Berhasil',
-          `Selamat datang di Finora, ${nama.trim()}! Akun Anda aktif dan siap digunakan.`
-        );
+        showFinoraToast({
+          title: 'Pendaftaran Berhasil',
+          message: `Selamat datang di Finora, ${nama.trim()}! Akun Anda aktif dan siap digunakan.`,
+          variant: 'success',
+        });
       }
     } finally {
       setLoading(false);
