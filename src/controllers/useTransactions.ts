@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { INITIAL_TRANSACTIONS } from '../models/mockData';
 import { FinancialRole, Tx } from '../models/types';
 import {
@@ -164,19 +164,9 @@ export function useTransactions(
     [monthlyTransactions]
   );
 
-  const filteredIn = useMemo(
-    () => filtered.filter((t) => t.income).reduce((s, t) => s + t.amount, 0),
-    [filtered]
-  );
-
-  const filteredOut = useMemo(
-    () => filtered.filter((t) => !t.income).reduce((s, t) => s + t.amount, 0),
-    [filtered]
-  );
-
   const recentTransactions = useMemo(() => transactions.slice(0, 4), [transactions]);
 
-  const addTransaction = async (newTx: Tx): Promise<AtomicCreateTxResult> => {
+  const addTransaction = useCallback(async (newTx: Tx): Promise<AtomicCreateTxResult> => {
     const tempId = newTx.id;
     const localTx: Tx = {
       ...newTx,
@@ -207,9 +197,9 @@ export function useTransactions(
       newBalance: null,
       usedAtomicRpc: false,
     };
-  };
+  }, [knownAccounts, userId]);
 
-  const removeTransaction = async (txId: string | number): Promise<AtomicDeleteTxResult> => {
+  const removeTransaction = useCallback(async (txId: string | number): Promise<AtomicDeleteTxResult> => {
     let removed: Tx | undefined;
     setTransactions((prev) => {
       removed = prev.find((item) => item.id === txId);
@@ -230,9 +220,9 @@ export function useTransactions(
     }
 
     return { deleted: true, accountId: null, newBalance: null };
-  };
+  }, [userId]);
 
-  const updateTransactionRole = async (
+  const updateTransactionRole = useCallback(async (
     txId: string | number,
     role: FinancialRole,
     goalId?: string | null
@@ -283,7 +273,7 @@ export function useTransactions(
       roleMutationConfirmed.current.delete(txId);
     }
     return succeeded;
-  };
+  }, [userId]);
 
   return {
     transactions,
@@ -294,8 +284,6 @@ export function useTransactions(
     setActiveCat,
     totalIn,
     totalConsumptionOut,
-    filteredIn,
-    filteredOut,
     recentTransactions,
     addTransaction,
     removeTransaction,

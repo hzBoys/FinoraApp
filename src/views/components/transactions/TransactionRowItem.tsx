@@ -76,12 +76,12 @@ const ROLE_CONFIG: Record<
   },
 };
 
-export const TransactionRowItem: React.FC<TransactionRowItemProps> = ({
+export const TransactionRowItem = React.memo(function TransactionRowItem({
   tx,
   isLast = false,
   onDelete,
   onClassify,
-}) => {
+}: TransactionRowItemProps) {
   const { colors, isDark } = useThemeContext();
 
   const roleInfo = resolveEffectiveRole(tx, tx.category_financial_role);
@@ -185,7 +185,7 @@ export const TransactionRowItem: React.FC<TransactionRowItemProps> = ({
       {rowContent}
     </TouchableOpacity>
   );
-};
+});
 
 const styles = StyleSheet.create({
   txRow: {

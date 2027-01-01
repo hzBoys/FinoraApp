@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useCallback, useState } from 'react';
 import * as ImagePicker from 'expo-image-picker';
 import { Account, AccountType } from '../models/types';
 import { validateReceiptFile } from './services/magicReceiptService';
@@ -54,11 +54,11 @@ export function useAutoPortfolioScan(
     setOcrPhase('reading');
   };
 
-  const openModal = (initialMode: AutoPortfolioMode = 'scan') => {
+  const openModal = useCallback((initialMode: AutoPortfolioMode = 'scan') => {
     setMode(initialMode);
     setStep('idle');
     setIsOpen(true);
-  };
+  }, []);
 
   const processBalanceAsset = async (
     imageUri: string,

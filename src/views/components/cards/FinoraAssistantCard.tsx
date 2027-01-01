@@ -30,7 +30,7 @@ export type FinoraAssistantCardProps = {
   onViewTransactions?: () => void;
 };
 
-export const FinoraAssistantCard: React.FC<FinoraAssistantCardProps> = ({
+export const FinoraAssistantCard = React.memo(function FinoraAssistantCard({
   assistantState,
   presentation: propPresentation,
   explanation: propExplanation,
@@ -43,7 +43,7 @@ export const FinoraAssistantCard: React.FC<FinoraAssistantCardProps> = ({
   onManageGoals,
   onWhySafeToSpend,
   onViewTransactions,
-}) => {
+}: FinoraAssistantCardProps) {
   const { colors } = useThemeContext();
 
   const presentation = propPresentation ?? assistantState?.presentation ?? null;
@@ -259,7 +259,7 @@ export const FinoraAssistantCard: React.FC<FinoraAssistantCardProps> = ({
       </TouchableOpacity>
     </View>
   );
-};
+});
 
 const styles = StyleSheet.create({
   card: {

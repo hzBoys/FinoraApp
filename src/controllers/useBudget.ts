@@ -7,6 +7,8 @@ import { resolveEffectiveRole } from '../services/financialCalculationEngine';
 import { getCurrentPeriodKey, getPeriodKeyFromDate } from '../utils/date';
 export type CategoryLimits = Record<string, number>;
 
+const BUDGETED_KEYS = new Set<string>(BUDGET_CATS.map(({ key }) => key));
+
 const DEFAULT_ADVISOR_RATIOS: Record<string, number> = {
   Makan: 0.3,
   Transportasi: 0.15,
@@ -60,8 +62,16 @@ export function calculateBudgetSummary(
   totalAnggaran: number,
   categoryLimits: CategoryLimits = {}
 ): BudgetCalculationResult {
-  const monthlyConsumptionTransactions = monthlyTransactions.filter(isBudgetConsumptionTx);
-  const budgetedKeys = BUDGET_CATS.map((c) => c.key as string);
+  const usedByCategory = new Map<string, number>();
+  let unbudgetedUsed = 0;
+  for (const tx of monthlyTransactions) {
+    if (!isBudgetConsumptionTx(tx)) continue;
+    if (BUDGETED_KEYS.has(tx.cat)) {
+      usedByCategory.set(tx.cat, (usedByCategory.get(tx.cat) ?? 0) + tx.amount);
+    } else {
+      unbudgetedUsed += tx.amount;
+    }
+  }
 
   const categorySpendings = BUDGET_CATS.map((cat) => {
     let catBudget = categoryLimits[cat.key];
@@ -71,9 +81,7 @@ export function calculateBudgetSummary(
       catBudget = totalAnggaran > 0 ? Math.round(totalAnggaran * ratio) : 0;
     }
 
-    const used = monthlyConsumptionTransactions
-      .filter((t) => t.cat === cat.key)
-      .reduce((sum, t) => sum + t.amount, 0);
+    const used = usedByCategory.get(cat.key) ?? 0;
 
     const pct = catBudget > 0 ? Math.round((used / catBudget) * 100) : 0;
 
@@ -86,10 +94,6 @@ export function calculateBudgetSummary(
   });
 
   const budgetedUsed = categorySpendings.reduce((sum, c) => sum + c.used, 0);
-
-  const unbudgetedUsed = monthlyConsumptionTransactions
-    .filter((t) => !budgetedKeys.includes(t.cat))
-    .reduce((sum, t) => sum + t.amount, 0);
 
   const totalUsed = budgetedUsed + unbudgetedUsed;
   const totalPct = totalAnggaran > 0 ? Math.round((totalUsed / totalAnggaran) * 100) : 0;

@@ -1,6 +1,6 @@
 import { StatusBar } from 'expo-status-bar';
 import * as SplashScreen from 'expo-splash-screen';
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   NativeScrollEvent,
@@ -34,7 +34,6 @@ import { useFinancialGoals } from './src/controllers/useFinancialGoals';
 import { useFinancialInsights } from './src/controllers/useFinancialInsights';
 import { useFinancialAssistant } from './src/controllers/useFinancialAssistant';
 import { AssistantCtaAction } from './src/models/financialAssistant';
-import { buildFinancialInsightFacts } from './src/services/financialInsightFacts';
 import { accountService } from './src/services/db/accountService';
 import { resolveImagePayload, storageService } from './src/services/db/storageService';
 import {
@@ -113,7 +112,7 @@ function MainApp() {
     return () => clearTimeout(timer);
   }, [isLoggedIn, currentUser.id]);
 
-  const handleSelectTab = (tabKey: TabKey) => {
+  const handleSelectTab = useCallback((tabKey: TabKey) => {
     const index = TABS.findIndex((t) => t.key === tabKey);
     if (index !== -1) {
       setActiveTab(tabKey);
@@ -122,16 +121,16 @@ function MainApp() {
         animated: true,
       });
     }
-  };
+  }, [screenWidth]);
 
-  const handleMomentumScrollEnd = (e: NativeSyntheticEvent<NativeScrollEvent>) => {
+  const handleMomentumScrollEnd = useCallback((e: NativeSyntheticEvent<NativeScrollEvent>) => {
     const contentOffsetX = e.nativeEvent.contentOffset.x;
     const pageIndex = Math.round(contentOffsetX / screenWidth);
     const targetTab = TABS[pageIndex]?.key;
-    if (targetTab && targetTab !== activeTab) {
+    if (targetTab) {
       setActiveTab(targetTab);
     }
-  };
+  }, [screenWidth]);
 
   // Sync notification preferences off the critical path: channels + prefs never
   // block the first screen, and an Expo Go failure must not reject anything.
@@ -181,15 +180,13 @@ function MainApp() {
     setActiveCat,
     totalIn,
     totalConsumptionOut,
-    filteredIn,
-    filteredOut,
     recentTransactions,
     addTransaction,
     removeTransaction,
     updateTransactionRole,
   } = useTransactions(currentUser.id, accounts);
 
-  const handleTransactionAdded = async (newTx: Tx) => {
+  const handleTransactionAdded = useCallback(async (newTx: Tx) => {
     const targetAccountId = newTx.account_id ?? (accounts.length > 0 ? accounts[0].account_id : 1);
     const txWithAccount: Tx = { ...newTx, account_id: targetAccountId };
     const isRemoteUser = typeof currentUser.id === 'string' && currentUser.id.includes('-');
@@ -229,9 +226,9 @@ function MainApp() {
     }
 
     return res.transactionId;
-  };
+  }, [accounts, addTransaction, currentUser.id, deductAccountBalance, syncAccountBalanceLocal]);
 
-  const handleTransactionDeleted = async (tx: Tx) => {
+  const handleTransactionDeleted = useCallback(async (tx: Tx) => {
     const isRemoteUser = typeof currentUser.id === 'string' && currentUser.id.includes('-');
     if (tx.account_id !== undefined) {
       deductAccountBalance(tx.account_id, tx.amount, !tx.income, isRemoteUser);
@@ -249,7 +246,7 @@ function MainApp() {
     if (isRemoteUser && res.accountId && res.newBalance !== null) {
       syncAccountBalanceLocal(res.accountId, res.newBalance);
     }
-  };
+  }, [currentUser.id, deductAccountBalance, removeTransaction, syncAccountBalanceLocal]);
 
   const magicReceipt = useMagicReceipt(handleTransactionAdded, currentUser.id);
   const autoPortfolio = useAutoPortfolioScan(updateBalance, currentUser.id);
@@ -291,28 +288,9 @@ function MainApp() {
     unclassifiedCount: financialIntelligence.unclassifiedCount,
     goals: financialGoals.goalsWithProjections,
   });
-
-  const financialInsightFacts = useMemo(
-    () =>
-      buildFinancialInsightFacts({
-        periodKey: financialIntelligence.roleBreakdown.periodKey,
-        safeToSpend: financialIntelligence.safeToSpend,
-        financialPosition: financialIntelligence.financialPosition,
-        unclassifiedCount: financialIntelligence.unclassifiedCount,
-        goals: financialGoals.goalsWithProjections,
-      }),
-    [
-      financialIntelligence.roleBreakdown,
-      financialIntelligence.safeToSpend,
-      financialIntelligence.financialPosition,
-      financialIntelligence.unclassifiedCount,
-      financialGoals.goalsWithProjections,
-    ]
-  );
-
   const assistantState = useFinancialAssistant({
     insights: financialInsights.homeInsights,
-    facts: financialInsightFacts,
+    facts: financialInsights.facts,
     profileIncomplete:
       financialIntelligence.safeToSpend.status === 'incomplete_profile',
     unclassifiedTxCount: financialIntelligence.unclassifiedCount,
@@ -343,8 +321,40 @@ function MainApp() {
     [handleSelectTab, setActiveCat]
   );
 
+  const { setIsOpen: setReceiptOpen } = magicReceipt;
+  const { openModal: openPortfolio } = autoPortfolio;
+  const openScanReceipt = useCallback(() => setReceiptOpen(true), [setReceiptOpen]);
+  const openScanPortfolio = useCallback(() => openPortfolio('scan'), [openPortfolio]);
+  const openAddAccount = useCallback(() => openPortfolio('manage'), [openPortfolio]);
+  const openAddTransaction = useCallback(() => setIsAddModalOpen(true), []);
+  const openBudget = useCallback(() => setIsSetBudgetOpen(true), []);
+  const openEditProfile = useCallback(() => setIsEditProfileOpen(true), []);
+  const openTheme = useCallback(() => setIsThemeModalOpen(true), []);
+  const openNotifications = useCallback(() => setIsNotifModalOpen(true), []);
+  const openFinancialProfile = useCallback(() => setIsFinancialProfileOpen(true), []);
+  const openOverview = useCallback(() => setIsOverviewModalOpen(true), []);
+  const openForgotPassword = useCallback(() => setIsForgotPasswordOpen(true), []);
+  const openRegister = useCallback(() => setAuthScreen('register'), []);
+  const openLogin = useCallback(() => setAuthScreen('login'), []);
+  const openManageGoals = useCallback(() => {
+    setIsGoalsAddMode(false);
+    setIsGoalsModalOpen(true);
+  }, []);
+  const openAddGoal = useCallback(() => {
+    setIsGoalsAddMode(true);
+    setIsGoalsModalOpen(true);
+  }, []);
+  const openUnclassified = useCallback(() => {
+    setActiveCat('Perlu Klasifikasi');
+    handleSelectTab('transactions');
+  }, [handleSelectTab, setActiveCat]);
+  const updateProfileBalance = useCallback((namaAkun: string, saldo: number) => {
+    const acc = accounts.find((a) => a.nama_akun === namaAkun);
+    if (acc) return updateBalance(acc.nama_akun, acc.tipe, saldo);
+  }, [accounts, updateBalance]);
+
   // Avatar Picker
-  const pickAvatar = async () => {
+  const pickAvatar = useCallback(async () => {
     let ImagePicker: any = null;
     try {
       ImagePicker = require('expo-image-picker');
@@ -424,7 +434,7 @@ function MainApp() {
         ],
       });
     }
-  };
+  }, [currentUser.id, currentUser.avatarUri, updateCurrentUser]);
 
   // If checking authentication session
   if (isLoadingAuth) {
@@ -442,11 +452,11 @@ function MainApp() {
         <StatusBar style={isDark ? 'light' : 'dark'} />
         {authScreen === 'login' ? (
           <LoginScreen
-            onGoToRegister={() => setAuthScreen('register')}
-            onOpenForgotPassword={() => setIsForgotPasswordOpen(true)}
+            onGoToRegister={openRegister}
+            onOpenForgotPassword={openForgotPassword}
           />
         ) : (
-          <RegisterScreen onGoToLogin={() => setAuthScreen('login')} />
+          <RegisterScreen onGoToLogin={openLogin} />
         )}
 
         <ForgotPasswordModal
@@ -477,7 +487,6 @@ function MainApp() {
         showsHorizontalScrollIndicator={false}
         bounces={false}
         overScrollMode="never"
-        scrollEventThrottle={16}
         onMomentumScrollEnd={handleMomentumScrollEnd}
         style={styles.pager}
       >
@@ -506,28 +515,16 @@ function MainApp() {
             goalsSummary={financialGoals.goalsSummary}
             hasConstraintCollision={financialIntelligence.hasConstraintCollision}
             collisionShortfall={financialIntelligence.collisionShortfall}
-            onPressManageGoals={() => {
-              setIsGoalsAddMode(false);
-              setIsGoalsModalOpen(true);
-            }}
-            onPressAddGoal={() => {
-              setIsGoalsAddMode(true);
-              setIsGoalsModalOpen(true);
-            }}
-            onPressGoalItem={() => {
-              setIsGoalsAddMode(false);
-              setIsGoalsModalOpen(true);
-            }}
-            onPressWhySafeToSpend={() => setIsOverviewModalOpen(true)}
-            onPressCompleteFinancialProfile={() => setIsFinancialProfileOpen(true)}
-            onPressClassifyTransactions={() => {
-              setActiveCat('Perlu Klasifikasi');
-              handleSelectTab('transactions');
-            }}
-            onClassifyTransaction={(targetTx) => setClassifyingTx(targetTx)}
-            onOpenAddModal={() => setIsAddModalOpen(true)}
-            onScanReceipt={() => magicReceipt.setIsOpen(true)}
-            onOpenAutoPortfolio={() => autoPortfolio.openModal('scan')}
+            onPressManageGoals={openManageGoals}
+            onPressAddGoal={openAddGoal}
+            onPressGoalItem={openManageGoals}
+            onPressWhySafeToSpend={openOverview}
+            onPressCompleteFinancialProfile={openFinancialProfile}
+            onPressClassifyTransactions={openUnclassified}
+            onClassifyTransaction={setClassifyingTx}
+            onOpenAddModal={openAddTransaction}
+            onScanReceipt={openScanReceipt}
+            onOpenAutoPortfolio={openScanPortfolio}
             onDeleteTransaction={handleTransactionDeleted}
             bottomSafeInset={insets.bottom}
           />
@@ -540,10 +537,8 @@ function MainApp() {
             onChangeQuery={setQuery}
             activeCat={activeCat}
             onSelectCat={setActiveCat}
-            totalIn={filteredIn}
-            totalOut={filteredOut}
             onDeleteTransaction={handleTransactionDeleted}
-            onClassifyTransaction={(targetTx) => setClassifyingTx(targetTx)}
+            onClassifyTransaction={setClassifyingTx}
             onUpdateTransactionRole={updateTransactionRole}
             goals={financialGoals.goals}
             bottomSafeInset={insets.bottom}
@@ -562,7 +557,7 @@ function MainApp() {
             nearLimitCategories={nearLimitCategories}
             unbudgetedUsed={unbudgetedUsed}
             overbudgetAmount={overbudgetAmount}
-            onOpenSetBudget={() => setIsSetBudgetOpen(true)}
+            onOpenSetBudget={openBudget}
             bottomSafeInset={insets.bottom}
           />
         </View>
@@ -572,10 +567,10 @@ function MainApp() {
             user={currentUser}
             themeMode={themeMode}
             onPickImage={pickAvatar}
-            onOpenEditProfile={() => setIsEditProfileOpen(true)}
-            onOpenThemeModal={() => setIsThemeModalOpen(true)}
-            onOpenNotificationSettings={() => setIsNotifModalOpen(true)}
-            onOpenFinancialProfile={() => setIsFinancialProfileOpen(true)}
+            onOpenEditProfile={openEditProfile}
+            onOpenThemeModal={openTheme}
+            onOpenNotificationSettings={openNotifications}
+            onOpenFinancialProfile={openFinancialProfile}
             notificationSubtitle={
               notifPrefs.dailyReminder
                 ? `Aktif (${notifPrefs.reminderTime} WIB)`
@@ -591,12 +586,8 @@ function MainApp() {
             totalBalance={totalBalance}
             accounts={accounts}
             isAccountArchived={isAccountArchived}
-            onAddAccount={() => autoPortfolio.openModal('manage')}
-            onUpdateAccountBalance={(namaAkun, saldo) => {
-              const acc = accounts.find((a) => a.nama_akun === namaAkun);
-              if (!acc) return;
-              return updateBalance(acc.nama_akun, acc.tipe, saldo);
-            }}
+            onAddAccount={openAddAccount}
+            onUpdateAccountBalance={updateProfileBalance}
             onRenameAccount={renameAccount}
             onArchiveAccount={archiveAccount}
             onRestoreAccount={restoreAccount}

@@ -1,5 +1,7 @@
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
 import {
+  FlatList,
+  Platform,
   ScrollView,
   StyleSheet,
   Text,
@@ -20,6 +22,8 @@ import { parseIsoOrDisplayDate } from '../../utils/date';
 import { showFinoraToast } from '../components/feedback/FinoraFeedback';
 import { Ionicons } from '@expo/vector-icons';
 
+const transactionKey = (tx: Tx) => String(tx.id);
+
 const FILTER_CATS = [
   'Semua',
   'Perlu Klasifikasi',
@@ -38,8 +42,6 @@ type TransactionsScreenProps = {
   onChangeQuery: (q: string) => void;
   activeCat: string;
   onSelectCat: (c: string) => void;
-  totalIn: number;
-  totalOut: number;
   onDeleteTransaction?: (tx: Tx) => void;
   onClassifyTransaction?: (tx: Tx) => void;
   onUpdateTransactionRole?: (
@@ -51,20 +53,18 @@ type TransactionsScreenProps = {
   bottomSafeInset?: number;
 };
 
-export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
+export const TransactionsScreen = React.memo(function TransactionsScreen({
   transactions,
   query,
   onChangeQuery,
   activeCat,
   onSelectCat,
-  totalIn: _totalIn,
-  totalOut: _totalOut,
   onDeleteTransaction,
   onClassifyTransaction,
   onUpdateTransactionRole,
   goals = [],
   bottomSafeInset = LAYOUT.bottomSafeHeight,
-}) => {
+}: TransactionsScreenProps) {
   const { colors } = useThemeContext();
 
   const [classifyingTx, setClassifyingTx] = useState<Tx | null>(null);
@@ -133,15 +133,34 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
     });
   }, [transactions, dateRange]);
 
-  const totalFilteredIn = useMemo(
-    () => dateFilteredTransactions.filter((t) => t.income).reduce((s, t) => s + t.amount, 0),
-    [dateFilteredTransactions]
-  );
+  const [totalFilteredIn, totalFilteredOut] = useMemo(() => {
+    let income = 0;
+    let expense = 0;
+    for (const tx of dateFilteredTransactions) {
+      if (tx.income) income += tx.amount;
+      else expense += tx.amount;
+    }
+    return [income, expense];
+  }, [dateFilteredTransactions]);
 
-  const totalFilteredOut = useMemo(
-    () => dateFilteredTransactions.filter((t) => !t.income).reduce((s, t) => s + t.amount, 0),
-    [dateFilteredTransactions]
-  );
+  const classify = onClassifyTransaction ?? setClassifyingTx;
+  const lastIndex = dateFilteredTransactions.length - 1;
+  // Rows with a classification action can be taller, so let FlatList measure them.
+  const renderTransaction = useCallback(({ item, index }: { item: Tx; index: number }) => (
+    <View style={[
+      styles.listCell,
+      index === 0 && styles.listFirst,
+      index === lastIndex && styles.listLast,
+      { backgroundColor: colors.card, borderColor: colors.border },
+    ]}>
+      <TransactionRowItem
+        tx={item}
+        isLast={index === lastIndex}
+        onDelete={onDeleteTransaction}
+        onClassify={classify}
+      />
+    </View>
+  ), [classify, colors.card, colors.border, lastIndex, onDeleteTransaction]);
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.surface }}>
@@ -262,34 +281,26 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
       </View>
 
       {/* Daftar Mutasi */}
-      <ScrollView
+      <FlatList
+        data={dateFilteredTransactions}
+        renderItem={renderTransaction}
+        keyExtractor={transactionKey}
+        initialNumToRender={12}
+        removeClippedSubviews={Platform.OS === 'android'}
         contentContainerStyle={[
           styles.listContent,
           { paddingBottom: LAYOUT.tabHeight + bottomSafeInset + 16 },
         ]}
         showsVerticalScrollIndicator={false}
-      >
-        {dateFilteredTransactions.length === 0 ? (
+        ListEmptyComponent={
           <View style={styles.empty}>
             <Ionicons name="document-text-outline" size={44} color={colors.textMuted} style={{ marginBottom: 8 }} />
             <Text style={[styles.emptyText, { color: colors.textMuted }]}>
               Tidak ada transaksi pada filter ini.
             </Text>
           </View>
-        ) : (
-          <View style={[styles.listCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
-            {dateFilteredTransactions.map((tx, i) => (
-              <TransactionRowItem
-                key={tx.id}
-                tx={tx}
-                isLast={i === dateFilteredTransactions.length - 1}
-                onDelete={onDeleteTransaction}
-                onClassify={onClassifyTransaction ?? ((targetTx) => setClassifyingTx(targetTx))}
-              />
-            ))}
-          </View>
-        )}
-      </ScrollView>
+        }
+      />
 
       {/* Classify Transaction Modal (rendered if parent orchestration is not provided) */}
       {!onClassifyTransaction && (
@@ -321,7 +332,7 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
       />
     </View>
   );
-};
+});
 
 const styles = StyleSheet.create({
   summaryRow: {
@@ -422,10 +433,20 @@ const styles = StyleSheet.create({
     paddingHorizontal: LAYOUT.screenGutter,
     paddingTop: 4,
   },
-  listCard: {
-    borderRadius: 16,
-    borderWidth: 1,
+  listCell: {
+    borderLeftWidth: 1,
+    borderRightWidth: 1,
     overflow: 'hidden',
+  },
+  listFirst: {
+    borderTopWidth: 1,
+    borderTopLeftRadius: 16,
+    borderTopRightRadius: 16,
+  },
+  listLast: {
+    borderBottomWidth: 1,
+    borderBottomLeftRadius: 16,
+    borderBottomRightRadius: 16,
   },
   empty: {
     alignItems: 'center',

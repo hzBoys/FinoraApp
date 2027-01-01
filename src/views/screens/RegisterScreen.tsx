@@ -22,7 +22,7 @@ type RegisterScreenProps = {
   onGoToLogin: () => void;
 };
 
-export const RegisterScreen: React.FC<RegisterScreenProps> = ({ onGoToLogin }) => {
+export const RegisterScreen = React.memo(function RegisterScreen({ onGoToLogin }: RegisterScreenProps) {
   const { colors } = useThemeContext();
   const { register } = useAuthContext();
 
@@ -211,7 +211,7 @@ export const RegisterScreen: React.FC<RegisterScreenProps> = ({ onGoToLogin }) =
       </ScrollView>
     </KeyboardAvoidingView>
   );
-};
+});
 
 const styles = StyleSheet.create({
   container: {

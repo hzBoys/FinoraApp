@@ -21,10 +21,10 @@ type LoginScreenProps = {
   onOpenForgotPassword: () => void;
 };
 
-export const LoginScreen: React.FC<LoginScreenProps> = ({
+export const LoginScreen = React.memo(function LoginScreen({
   onGoToRegister,
   onOpenForgotPassword,
-}) => {
+}: LoginScreenProps) {
   const { colors } = useThemeContext();
   const { login } = useAuthContext();
 
@@ -165,7 +165,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
       </ScrollView>
     </KeyboardAvoidingView>
   );
-};
+});
 
 const styles = StyleSheet.create({
   container: {

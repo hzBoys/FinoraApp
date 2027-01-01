@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { INITIAL_ACCOUNTS } from '../models/mockData';
 import { Account, AccountType } from '../models/types';
 import {
@@ -68,7 +68,7 @@ export function usePortfolio(userId?: string | number) {
   const totalBalance = useMemo(() => calculateTotalPortfolio(liveAccounts), [liveAccounts]);
   const pillars = useMemo(() => calculatePillars(liveAccounts), [liveAccounts]);
 
-  const updateBalance = async (
+  const updateBalance = useCallback(async (
     namaAkun: string,
     tipe: AccountType,
     nominalSaldo: number
@@ -98,9 +98,9 @@ export function usePortfolio(userId?: string | number) {
     }
 
     return null;
-  };
+  }, [accounts, userId]);
 
-  const syncAccountBalanceLocal = (accountId: number | string, exactBalance: number) => {
+  const syncAccountBalanceLocal = useCallback((accountId: number | string, exactBalance: number) => {
     const todayIso = new Date().toISOString().split('T')[0];
     setAccounts((prev) =>
       prev.map((acc) =>
@@ -109,9 +109,9 @@ export function usePortfolio(userId?: string | number) {
           : acc
       )
     );
-  };
+  }, []);
 
-  const deductAccountBalance = (
+  const deductAccountBalance = useCallback((
     accountId: number | string,
     amount: number,
     isIncome: boolean,
@@ -144,7 +144,7 @@ export function usePortfolio(userId?: string | number) {
         return acc;
       })
     );
-  };
+  }, [userId]);
 
   /**
    * Rename follows the name in place: the account keeps its id, saldo and tipe,
@@ -153,7 +153,7 @@ export function usePortfolio(userId?: string | number) {
    * to the old name with its existing balance untouched — a local-only demo has
    * no server row, so that branch is skipped entirely.
    */
-  const renameAccount = (
+  const renameAccount = useCallback((
     accountId: number | string,
     nextName: string
   ): { ok: boolean; error?: string } => {
@@ -198,10 +198,10 @@ export function usePortfolio(userId?: string | number) {
     }
 
     return { ok: true };
-  };
+  }, [accounts, userId]);
 
-  const archiveAccount = (namaAkun: string) => archiveStore.archive(namaAkun);
-  const restoreAccount = (namaAkun: string) => archiveStore.restore(namaAkun);
+  const archiveAccount = archiveStore.archive;
+  const restoreAccount = archiveStore.restore;
 
   return {
     accounts,

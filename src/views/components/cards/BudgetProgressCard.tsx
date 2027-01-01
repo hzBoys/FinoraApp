@@ -22,7 +22,7 @@ type BudgetProgressCardProps = {
   overbudgetAmount?: number;
 };
 
-export const BudgetProgressCard: React.FC<BudgetProgressCardProps> = ({
+export const BudgetProgressCard = React.memo(function BudgetProgressCard({
   totalBudget,
   totalUsed: _totalUsed,
   totalPct,
@@ -30,7 +30,7 @@ export const BudgetProgressCard: React.FC<BudgetProgressCardProps> = ({
   categorySpendings,
   unbudgetedUsed = 0,
   overbudgetAmount = 0,
-}) => {
+}: BudgetProgressCardProps) {
   const { colors } = useThemeContext();
 
   return (
@@ -113,7 +113,7 @@ export const BudgetProgressCard: React.FC<BudgetProgressCardProps> = ({
       )}
     </View>
   );
-};
+});
 
 const styles = StyleSheet.create({
   whiteCard: {

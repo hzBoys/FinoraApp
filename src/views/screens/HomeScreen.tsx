@@ -62,7 +62,7 @@ type HomeScreenProps = {
   bottomSafeInset?: number;
 };
 
-export const HomeScreen: React.FC<HomeScreenProps> = ({
+export const HomeScreen = React.memo(function HomeScreen({
   totalBalance,
   isBalanceLoading = false,
   pillars,
@@ -99,7 +99,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   onDeleteTransaction,
   onClassifyTransaction,
   bottomSafeInset = LAYOUT.bottomSafeHeight,
-}) => {
+}: HomeScreenProps) {
   const { colors } = useThemeContext();
 
   return (
@@ -209,7 +209,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           <FinoraAssistantCard
             assistantState={assistantState}
             onAction={onPressAssistantCta}
-            onCompleteProfile={() => onPressCompleteFinancialProfile?.()}
+            onCompleteProfile={onPressCompleteFinancialProfile}
             onClassifyTransactions={onPressClassifyTransactions}
             onManageGoals={onPressManageGoals}
             onWhySafeToSpend={onPressWhySafeToSpend}
@@ -240,7 +240,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
       </View>
     </ScrollView>
   );
-};
+});
 
 const styles = StyleSheet.create({
   scroll: {

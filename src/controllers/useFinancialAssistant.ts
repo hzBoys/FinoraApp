@@ -138,63 +138,66 @@ export function useFinancialAssistant(
     setRefreshCount((c) => c + 1);
   }, []);
 
+  const { onAction } = params;
   const triggerAction = useCallback(() => {
-    if (presentation?.cta?.action && params.onAction) {
-      params.onAction(presentation.cta.action);
+    if (presentation?.cta?.action && onAction) {
+      onAction(presentation.cta.action);
     }
-  }, [presentation, params]);
+  }, [presentation, onAction]);
 
-  if (!topInsight || !presentation) {
-    return {
-      insight: null,
-      presentation: null,
-      explanation: '',
-      echoedEvidenceIds: [],
-      isLoading: false,
-      loading: false,
-      isFallback: false,
-      error: null,
-      refresh,
-      triggerAction,
-    };
-  }
+  return useMemo<FinoraAssistantState>(() => {
+    if (!topInsight || !presentation) {
+      return {
+        insight: null,
+        presentation: null,
+        explanation: '',
+        echoedEvidenceIds: [],
+        isLoading: false,
+        loading: false,
+        isFallback: false,
+        error: null,
+        refresh,
+        triggerAction,
+      };
+    }
 
-  if (bypass || !context) {
+    if (bypass || !context) {
+      return {
+        insight: topInsight,
+        presentation,
+        explanation: deterministic,
+        echoedEvidenceIds: presentation.allowedEvidence.map((e) => e.id),
+        isLoading: false,
+        loading: false,
+        isFallback: true,
+        error: null,
+        refresh,
+        triggerAction,
+      };
+    }
+
+    const isCurrentKey = asyncState.key === insightKey;
+    const isLoading = !isCurrentKey;
+    const explanation = isCurrentKey && asyncState.explanation ? asyncState.explanation : deterministic;
+    const echoedEvidenceIds =
+      isCurrentKey && asyncState.echoedEvidenceIds.length > 0
+        ? asyncState.echoedEvidenceIds
+        : presentation.allowedEvidence.map((e) => e.id);
+    const isFallback = isCurrentKey ? asyncState.isFallback : true;
+
     return {
       insight: topInsight,
       presentation,
-      explanation: deterministic,
-      echoedEvidenceIds: presentation.allowedEvidence.map((e) => e.id),
-      isLoading: false,
-      loading: false,
-      isFallback: true,
-      error: null,
+      explanation,
+      echoedEvidenceIds,
+      isLoading,
+      loading: isLoading,
+      isFallback,
+      error: asyncState.error,
       refresh,
       triggerAction,
     };
-  }
-
-  const isCurrentKey = asyncState.key === insightKey;
-  const isLoading = !isCurrentKey;
-  const explanation = isCurrentKey && asyncState.explanation ? asyncState.explanation : deterministic;
-  const echoedEvidenceIds =
-    isCurrentKey && asyncState.echoedEvidenceIds.length > 0
-      ? asyncState.echoedEvidenceIds
-      : presentation.allowedEvidence.map((e) => e.id);
-  const isFallback = isCurrentKey ? asyncState.isFallback : true;
-
-  return {
-    insight: topInsight,
-    presentation,
-    explanation,
-    echoedEvidenceIds,
-    isLoading,
-    loading: isLoading,
-    isFallback,
-    error: asyncState.error,
-    refresh,
-    triggerAction,
-  };
+  }, [topInsight, presentation, bypass, context, deterministic, asyncState, insightKey, refresh, triggerAction]);
 }
 
 export const useFinoraAssistant = useFinancialAssistant;

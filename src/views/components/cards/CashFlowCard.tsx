@@ -9,7 +9,7 @@ type CashFlowCardProps = {
   totalOut: number;
 };
 
-export const CashFlowCard: React.FC<CashFlowCardProps> = ({ totalIn, totalOut }) => {
+export const CashFlowCard = React.memo(function CashFlowCard({ totalIn, totalOut }: CashFlowCardProps) {
   const { colors } = useThemeContext();
 
   return (
@@ -53,7 +53,7 @@ export const CashFlowCard: React.FC<CashFlowCardProps> = ({ totalIn, totalOut })
       </View>
     </View>
   );
-};
+});
 
 const styles = StyleSheet.create({
   cashRow: {

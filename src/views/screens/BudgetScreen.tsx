@@ -30,7 +30,7 @@ type BudgetScreenProps = {
   bottomSafeInset?: number;
 };
 
-export const BudgetScreen: React.FC<BudgetScreenProps> = ({
+export const BudgetScreen = React.memo(function BudgetScreen({
   periode = getCurrentPeriodLabel(),
   totalBudget,
   totalUsed,
@@ -43,7 +43,7 @@ export const BudgetScreen: React.FC<BudgetScreenProps> = ({
   overbudgetAmount = 0,
   onOpenSetBudget,
   bottomSafeInset = LAYOUT.bottomSafeHeight,
-}) => {
+}: BudgetScreenProps) {
   const { colors } = useThemeContext();
 
   return (
@@ -240,7 +240,7 @@ export const BudgetScreen: React.FC<BudgetScreenProps> = ({
       </View>
     </ScrollView>
   );
-};
+});
 
 const styles = StyleSheet.create({
   scroll: {

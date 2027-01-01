@@ -14,13 +14,13 @@ type BalanceHeroCardProps = {
   onPressManagePortfolio?: () => void;
 };
 
-export const BalanceHeroCard: React.FC<BalanceHeroCardProps> = ({
+export const BalanceHeroCard = React.memo(function BalanceHeroCard({
   totalBalance,
   pillars,
   accountCount,
   isLoading = false,
   onPressManagePortfolio,
-}) => {
+}: BalanceHeroCardProps) {
   const { colors } = useThemeContext();
 
   // Structure draws immediately; only the figures are placeholders, so the card
@@ -115,7 +115,7 @@ export const BalanceHeroCard: React.FC<BalanceHeroCardProps> = ({
       </View>
     </View>
   );
-};
+});
 
 const styles = StyleSheet.create({
   placeholder: {

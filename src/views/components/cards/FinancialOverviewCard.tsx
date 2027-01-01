@@ -17,14 +17,14 @@ export type FinancialOverviewCardProps = {
   onPressClassifyTransactions?: () => void;
 };
 
-export const FinancialOverviewCard: React.FC<FinancialOverviewCardProps> = ({
+export const FinancialOverviewCard = React.memo(function FinancialOverviewCard({
   safeToSpend,
   financialPosition,
   unclassifiedCount,
   onPressWhy,
   onPressCompleteProfile,
   onPressClassifyTransactions,
-}) => {
+}: FinancialOverviewCardProps) {
   const { colors, isDark } = useThemeContext();
 
   const renderSafeToSpendContent = () => {
@@ -265,7 +265,7 @@ export const FinancialOverviewCard: React.FC<FinancialOverviewCardProps> = ({
       {renderFinancialPositionBadge()}
     </View>
   );
-};
+});
 
 const styles = StyleSheet.create({
   card: {

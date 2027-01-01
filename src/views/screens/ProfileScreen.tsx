@@ -40,7 +40,7 @@ type ProfileScreenProps = {
   bottomSafeInset?: number;
 };
 
-export const ProfileScreen: React.FC<ProfileScreenProps> = ({
+export const ProfileScreen = React.memo(function ProfileScreen({
   user,
   themeMode,
   onPickImage,
@@ -59,7 +59,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
   onArchiveAccount,
   onRestoreAccount,
   bottomSafeInset = LAYOUT.bottomSafeHeight,
-}) => {
+}: ProfileScreenProps) {
   const { colors } = useThemeContext();
   const { logout } = useAuthContext();
 
@@ -368,7 +368,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
       </TouchableOpacity>
     </ScrollView>
   );
-};
+});
 
 const styles = StyleSheet.create({
   scroll: {
