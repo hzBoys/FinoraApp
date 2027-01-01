@@ -169,17 +169,21 @@ export const HomeScreen = React.memo(function HomeScreen({
         />
       )}
 
-      {/* Financial Goals (P2) */}
-      {goals && goalsSummary && (
-        <GoalCard
-          goals={goals}
-          summary={goalsSummary}
-          hasConstraintCollision={hasConstraintCollision}
-          collisionShortfall={collisionShortfall}
-          onPressManageGoals={onPressManageGoals ?? (() => {})}
-          onPressAddGoal={onPressAddGoal ?? (() => {})}
-          onPressGoalItem={onPressGoalItem}
-        />
+      {/* Finora Assistant Card (Legacy 60/20/20 decommissioned from Home) */}
+      {assistantState?.presentation && (
+        <>
+          <Text style={[styles.sectionTitle, { color: colors.textSecondary }]}>
+            Finora Assistant
+          </Text>
+          <FinoraAssistantCard
+            assistantState={assistantState}
+            onAction={onPressAssistantCta}
+            onCompleteProfile={onPressCompleteFinancialProfile}
+            onClassifyTransactions={onPressClassifyTransactions}
+            onManageGoals={onPressManageGoals}
+            onWhySafeToSpend={onPressWhySafeToSpend}
+          />
+        </>
       )}
 
       {/* Arus Kas Bulan Ini */}
@@ -203,21 +207,17 @@ export const HomeScreen = React.memo(function HomeScreen({
         overbudgetAmount={overbudgetAmount}
       />
 
-      {/* Finora Assistant Card (Legacy 60/20/20 decommissioned from Home) */}
-      {assistantState?.presentation && (
-        <>
-          <Text style={[styles.sectionTitle, { color: colors.textSecondary }]}>
-            Finora Assistant
-          </Text>
-          <FinoraAssistantCard
-            assistantState={assistantState}
-            onAction={onPressAssistantCta}
-            onCompleteProfile={onPressCompleteFinancialProfile}
-            onClassifyTransactions={onPressClassifyTransactions}
-            onManageGoals={onPressManageGoals}
-            onWhySafeToSpend={onPressWhySafeToSpend}
-          />
-        </>
+      {/* Financial Goals (P2) */}
+      {goals && goalsSummary && (
+        <GoalCard
+          goals={goals}
+          summary={goalsSummary}
+          hasConstraintCollision={hasConstraintCollision}
+          collisionShortfall={collisionShortfall}
+          onPressManageGoals={onPressManageGoals ?? (() => {})}
+          onPressAddGoal={onPressAddGoal ?? (() => {})}
+          onPressGoalItem={onPressGoalItem}
+        />
       )}
 
       {/* Transaksi Terbaru */}
