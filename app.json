@@ -51,6 +51,15 @@
           "photosPermission": "Finora memerlukan akses galeri untuk memilih foto profil dan memindai struk belanja.",
           "cameraPermission": "Finora memerlukan izin kamera untuk memotret struk belanja secara langsung."
         }
+      ],
+      [
+        "expo-splash-screen",
+        {
+          "image": "./assets/splash-icon.png",
+          "imageWidth": 180,
+          "resizeMode": "contain",
+          "backgroundColor": "#F8F8F6"
+        }
       ]
     ]
   }
