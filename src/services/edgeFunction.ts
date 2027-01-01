@@ -110,9 +110,13 @@ export async function invokeEdgeFunction(
     try {
       response = await withTimeout(invoke(), opts.timeoutMs);
     } catch (err: any) {
-      status = 408;
-      raw = 'timeout';
-      if (attempt < retries && retryOnTimeout) continue;
+      // withTimeout rejects with status 408 on its own timer; anything else is a
+      // transport failure from invoke() itself (offline, DNS, aborted).
+      const timedOut = err?.status === 408;
+      status = timedOut ? 408 : 0;
+      raw = timedOut ? 'timeout' : err?.message || '';
+      const retriable = timedOut ? retryOnTimeout : true;
+      if (attempt < retries && retriable) continue;
       throw toEdgeError(status, raw);
     }
 

@@ -89,6 +89,18 @@ test('does not retry a 400', async () => {
   assert.equal(calls, 1);
 });
 
+test('retries a transport failure that never produces a response', async () => {
+  let calls = 0;
+  const invoke = async () => {
+    calls += 1;
+    if (calls === 1) throw new Error('Network request failed');
+    return { data: { result: 3 }, error: null };
+  };
+  const data = await invokeEdgeFunction(invoke, { timeoutMs: 300 });
+  assert.equal(calls, 2);
+  assert.deepEqual(data, { result: 3 });
+});
+
 test('humanizes the statuses the UI can actually hit', () => {
   assert.match(humanizeFunctionFailure(0, ''), /terputus/);
   assert.match(humanizeFunctionFailure(429, ''), /Kuota/);
