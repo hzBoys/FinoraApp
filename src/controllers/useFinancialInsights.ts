@@ -1,5 +1,6 @@
 import { useMemo } from 'react';
 import {
+  FinancialMetrics,
   FinancialPositionResult,
   MonthlyRoleBreakdown,
   SafeToSpendResult,
@@ -14,6 +15,8 @@ export type UseFinancialInsightsParams = {
   safeToSpend: SafeToSpendResult;
   financialPosition: FinancialPositionResult;
   unclassifiedCount: number;
+  metrics: FinancialMetrics;
+  budget: { totalBudget: number; totalUsed: number };
   goals: readonly GoalWithProjection[];
 };
 
@@ -26,6 +29,8 @@ export function useFinancialInsights(
       safeToSpend: params.safeToSpend,
       financialPosition: params.financialPosition,
       unclassifiedCount: params.unclassifiedCount,
+      metrics: params.metrics,
+      budget: params.budget,
       goals: params.goals,
     }),
     [
@@ -33,6 +38,8 @@ export function useFinancialInsights(
       params.safeToSpend,
       params.financialPosition,
       params.unclassifiedCount,
+      params.metrics,
+      params.budget,
       params.goals,
     ]
   );

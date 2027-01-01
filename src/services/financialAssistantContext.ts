@@ -1,11 +1,14 @@
 import {
   FinoraInsight,
   FinancialInsightFacts,
+  FinancialStateRecapState,
 } from '../models/financialInsights';
 import {
   AssistantDataMinContext,
   AssistantPresentation,
 } from '../models/financialAssistant';
+import { formatMonths } from './financialAssistantFallback';
+import { formatPeriodKeyToLabel } from '../utils/date';
 
 function formatRupiah(amount: number): string {
   return `Rp${amount.toLocaleString('id-ID')}`;
@@ -32,7 +35,8 @@ export function resolveAssistantPresentation(
   const facts: FinancialInsightFacts | null | undefined =
     'type' in input ? maybeFacts : input.facts;
 
-  const periodValue = facts?.periodKey ?? 'Bulan Ini';
+  // Display label only: `facts.periodKey` stays the raw key used for identity.
+  const periodValue = facts ? formatPeriodKeyToLabel(facts.periodKey) : 'Bulan Ini';
 
   switch (insight.type) {
     case 'financial_profile_incomplete':
@@ -44,7 +48,7 @@ export function resolveAssistantPresentation(
         metricValue: 'Belum Lengkap',
         statusBadge: 'Perlu Tindakan',
         cta: { action: 'NAVIGATE_PROFILE', label: 'Lengkapi Profil' },
-        caveats: ['Batas aman belanja belum dapat dihitung tanpa data profil lengkap.'],
+        caveats: ['Batas aman belanja baru bisa dihitung setelah profilmu lengkap.'],
         allowedEvidence: [
           { id: 'profile_status', label: 'Status Profil', formattedValue: 'Belum Lengkap' },
           { id: 'period_key', label: 'Periode', formattedValue: periodValue },
@@ -62,7 +66,7 @@ export function resolveAssistantPresentation(
         statusBadge: 'Perlu Tindakan',
         cta: { action: 'NAVIGATE_CLASSIFY', label: 'Klasifikasikan' },
         caveats: [
-          'Perhitungan arus kas bersifat parsial hingga seluruh transaksi diklasifikasikan.',
+          'Arus kas masih setengah jadi sampai semua transaksi ditandai.',
         ],
         allowedEvidence: [
           {
@@ -86,7 +90,7 @@ export function resolveAssistantPresentation(
         statusBadge: 'Peringatan',
         cta: { action: 'VIEW_STS_BREAKDOWN', label: 'Lihat Rincian' },
         caveats: [
-          'Pengeluaran tetap dan komitmen melebihi pemasukan yang dialokasikan.',
+          'Komitmen tetapmu lebih besar dari pemasukan yang kamu alokasikan.',
         ],
         allowedEvidence: [
           {
@@ -110,7 +114,7 @@ export function resolveAssistantPresentation(
         statusBadge: 'Peringatan',
         cta: { action: 'VIEW_TRANSACTIONS', label: 'Lihat Transaksi' },
         caveats: [
-          'Berdasarkan mutasi pengeluaran dan pemasukan aktual yang tercatat bulan ini.',
+          'Angkanya dari mutasi pemasukan dan pengeluaran yang tercatat bulan ini.',
         ],
         allowedEvidence: [
           {
@@ -132,7 +136,7 @@ export function resolveAssistantPresentation(
         metricValue: 'Perlu Penyesuaian',
         statusBadge: 'Perhatian',
         cta: { action: 'NAVIGATE_GOALS', label: 'Atur Target' },
-        caveats: ['Proyeksi dihitung berdasarkan alokasi tabungan bulanan saat ini.'],
+        caveats: ['Proyeksinya pakai alokasi tabungan bulananmu yang sekarang.'],
         allowedEvidence: [
           {
             id: 'target_date',
@@ -153,7 +157,7 @@ export function resolveAssistantPresentation(
         statusBadge: 'Perhatian',
         cta: { action: 'NAVIGATE_GOALS', label: 'Kelola Target' },
         caveats: [
-          'Tentukan alokasi bulanan agar estimasi waktu penyelesaian dapat dihitung.',
+          'Isi alokasi bulanan dulu biar estimasi waktunya bisa dihitung.',
         ],
         allowedEvidence: [
           {
@@ -175,7 +179,7 @@ export function resolveAssistantPresentation(
         metricValue: formatRupiah(amount),
         statusBadge: 'Sukses',
         cta: { action: 'NAVIGATE_GOALS', label: 'Lihat Target' },
-        caveats: ['Target keuangan telah terpenuhi 100%.'],
+        caveats: ['Target ini sudah 100% tercapai.'],
         allowedEvidence: [
           {
             id: 'target_amount',
@@ -198,7 +202,7 @@ export function resolveAssistantPresentation(
         statusBadge: 'Peluang',
         cta: { action: 'VIEW_TRANSACTIONS', label: 'Lihat Transaksi' },
         caveats: [
-          'Berdasarkan mutasi pemasukan melebihi pengeluaran yang tercatat bulan ini.',
+          'Angkanya dari mutasi yang tercatat bulan ini, pemasukan masih di atas pengeluaran.',
         ],
         allowedEvidence: [
           {
@@ -207,6 +211,120 @@ export function resolveAssistantPresentation(
             formattedValue: formatRupiah(amount),
           },
           { id: 'period_key', label: 'Periode', formattedValue: periodValue },
+        ],
+      };
+    }
+
+    case 'emergency_fund_thin': {
+      // One shared formatter: metric, evidence, caveat and narrative must agree.
+      const months = formatMonths(insight.metric.amount ?? 0);
+      const monthsLabel = `${months} bulan`;
+      return {
+        headline: 'Dana Darurat Masih Tipis',
+        group: insight.group,
+        priorityFamily: insight.priorityFamily,
+        metricLabel: 'Ketahanan Dana Darurat',
+        metricValue: monthsLabel,
+        statusBadge: 'Perhatian',
+        // The profile is already complete here, so "Lengkapi" would be a lie.
+        cta: { action: 'NAVIGATE_PROFILE', label: 'Perbarui Profil' },
+        caveats: [`Dana daruratmu baru menutup ${months} bulan biaya hidup.`],
+        allowedEvidence: [
+          { id: 'emergency_fund_coverage', label: 'Ketahanan Dana Darurat', formattedValue: monthsLabel },
+          { id: 'period_key', label: 'Periode', formattedValue: periodValue },
+        ],
+      };
+    }
+
+    case 'budget_pressure': {
+      const pct = insight.metric.count ?? 0;
+      const used = insight.metric.amount ?? 0;
+      const usedLabel = formatRupiah(used);
+      const total = facts?.budget?.totalBudget ?? null;
+      return {
+        headline: 'Anggaran Hampir Habis',
+        group: insight.group,
+        priorityFamily: insight.priorityFamily,
+        metricLabel: 'Pemakaian Anggaran',
+        metricValue: `${pct}%`,
+        statusBadge: 'Peringatan',
+        // Budget pressure belongs on the budget sheet, not the Safe-to-Spend sheet.
+        cta: { action: 'NAVIGATE_BUDGET', label: 'Atur Anggaran' },
+        caveats: [
+          total === null
+            ? `Anggaran bulan ini sudah terpakai ${usedLabel}.`
+            : `Anggaran bulan ini sudah terpakai ${usedLabel} dari ${formatRupiah(total)}.`,
+        ],
+        allowedEvidence: [
+          { id: 'budget_utilization', label: 'Pemakaian Anggaran', formattedValue: `${pct}%` },
+          { id: 'budget_used', label: 'Anggaran Terpakai', formattedValue: usedLabel },
+          ...(total === null
+            ? []
+            : [{ id: 'budget_total', label: 'Total Anggaran', formattedValue: formatRupiah(total) }]),
+          { id: 'period_key', label: 'Periode', formattedValue: periodValue },
+        ],
+      };
+    }
+
+    case 'financial_state_recap': {
+      const state = (insight.id.split(':')[1] || 'neutral') as FinancialStateRecapState;
+      const shape: Record<
+        FinancialStateRecapState,
+        {
+          headline: string;
+          metricLabel: string;
+          metricValue: string;
+          statusBadge: string;
+          cta: AssistantPresentation['cta'];
+          caveat: string;
+        }
+      > = {
+        healthy: {
+          headline: 'Kondisi Keuangan Sehat',
+          metricLabel: 'Status Bulan Ini',
+          metricValue: 'Sehat',
+          statusBadge: 'Aman',
+          cta: { action: 'NAVIGATE_GOALS', label: 'Buat Target' },
+          caveat: 'Arus kas, anggaran, dan dana daruratmu masih aman bulan ini.',
+        },
+        neutral: {
+          headline: 'Semua Masih Wajar',
+          metricLabel: 'Status Bulan Ini',
+          metricValue: 'Wajar',
+          statusBadge: 'Pantau',
+          cta: { action: 'VIEW_TRANSACTIONS', label: 'Lihat Transaksi' },
+          caveat: 'Belum ada yang urgent, tapi tetap enak dipantau bulan ini.',
+        },
+        no_transactions: {
+          headline: 'Belum Ada Transaksi',
+          metricLabel: 'Data Transaksi',
+          metricValue: 'Kosong',
+          statusBadge: 'Belum Ada Data',
+          cta: { action: 'VIEW_TRANSACTIONS', label: 'Lihat Transaksi' },
+          caveat: 'Belum ada mutasi tercatat, jadi arus kas belum bisa dibaca.',
+        },
+        insufficient_data: {
+          headline: 'Profil Belum Lengkap',
+          metricLabel: 'Kelengkapan Profil',
+          metricValue: 'Belum Lengkap',
+          statusBadge: 'Perlu Dilengkapi',
+          cta: { action: 'NAVIGATE_PROFILE', label: 'Lengkapi Profil' },
+          caveat: 'Kondisi bulan ini baru bisa dinilai setelah profilmu lengkap.',
+        },
+      };
+      const copy = shape[state] ?? shape.neutral;
+      return {
+        headline: copy.headline,
+        group: insight.group,
+        priorityFamily: insight.priorityFamily,
+        metricLabel: copy.metricLabel,
+        metricValue: copy.metricValue,
+        statusBadge: copy.statusBadge,
+        cta: copy.cta,
+        caveats: [copy.caveat],
+        allowedEvidence: [
+          { id: 'period_key', label: 'Periode', formattedValue: periodValue },
+          { id: 'state_recap', label: 'Status Bulan Ini', formattedValue: copy.metricValue },
         ],
       };
     }

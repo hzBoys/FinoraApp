@@ -6,7 +6,7 @@ import { invokeEdgeFunction } from './edgeFunction';
 import { isSupabaseConfigured, supabase } from './supabase';
 
 const OCR_FUNCTION = 'ai-extract-document';
-/** Gemini extraction usually lands in 2-4s; 25s is the hard ceiling per attempt. */
+/** Extraction usually lands in 2-4s; 25s is the hard ceiling per attempt. */
 const OCR_TIMEOUT_MS = 25000;
 
 function callOcrFunction(body: Record<string, unknown>): Promise<any> {

@@ -7,13 +7,11 @@ import { FONT } from '../../../constants/typography';
 
 type AppHeaderProps = {
   userName?: string;
-  avatarUri: string | null;
   onPressProfile: () => void;
 };
 
 export const AppHeader: React.FC<AppHeaderProps> = ({
   userName = 'Pengguna',
-  avatarUri,
   onPressProfile,
 }) => {
   const { colors } = useThemeContext();
@@ -36,23 +34,29 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
           <Text style={[styles.appName, { color: colors.isDark ? '#FFFFFF' : colors.primary }]}>Finora</Text>
           <View style={[styles.brandDot, { backgroundColor: colors.secondary }]} />
         </View>
-        <Text style={[styles.greeting, { color: colors.textSecondary }]}>Halo, {userName} 👋</Text>
+        <Text style={[styles.greeting, { color: colors.textSecondary }]}>
+          Halo,{' '}
+          <Text style={[styles.greetingName, { color: colors.textPrimary }]}>{userName}</Text> 👋
+        </Text>
       </View>
-      <TouchableOpacity
-        style={[styles.avatarTouchable, { borderColor: colors.isDark ? '#28543E' : 'rgba(82, 183, 136, 0.3)' }]}
-        activeOpacity={0.8}
-        onPress={onPressProfile}
-      >
-        <View style={[styles.avatar, { backgroundColor: colors.isDark ? '#1C3328' : colors.primary }]}>
-          {avatarUri ? (
-            <Image source={{ uri: avatarUri }} style={styles.avatarImage} />
-          ) : (
-            <Text style={[styles.avatarText, { color: colors.isDark ? colors.secondary : '#FFFFFF' }]}>
-              {userName.charAt(0)}
-            </Text>
-          )}
-        </View>
-      </TouchableOpacity>
+      {/* Fixed-size slot pins Fino to the right gutter; the tap target is the
+          mascot only, never the slot, so no invisible dead zone is pressable. */}
+      <View style={styles.mascotSlot}>
+        <TouchableOpacity
+          activeOpacity={0.85}
+          onPress={onPressProfile}
+          style={styles.mascotTouchable}
+          hitSlop={{ top: 4, bottom: 4, left: 4, right: 4 }}
+        >
+          <Image
+            source={require('../../../../assets/fino.png')}
+            style={styles.mascot}
+            resizeMode="contain"
+            accessibilityRole="image"
+            accessibilityLabel="Fino, maskot Finora"
+          />
+        </TouchableOpacity>
+      </View>
     </View>
   );
 };
@@ -64,10 +68,11 @@ const styles = StyleSheet.create({
     paddingHorizontal: LAYOUT.screenGutter,
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
     borderBottomWidth: 1,
   },
   headerLeft: {
+    // Takes all remaining width so the right item always sits on the gutter.
+    flex: 1,
     justifyContent: 'center',
   },
   brandRow: {
@@ -93,27 +98,25 @@ const styles = StyleSheet.create({
     fontWeight: '500',
     marginTop: 2,
   },
-  avatarTouchable: {
-    padding: 2,
-    borderRadius: 22,
-    borderWidth: 1.5,
+  greetingName: {
+    fontFamily: FONT.semiBold,
+    fontWeight: '600',
   },
-  avatar: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
-    alignItems: 'center',
+  mascotSlot: {
+    width: 77,
+    height: 52,
+    alignItems: 'flex-end',
     justifyContent: 'center',
-    overflow: 'hidden',
   },
-  avatarImage: {
-    width: '100%',
-    height: '100%',
+  mascotTouchable: {
+    height: 52,
   },
-  avatarText: {
-    fontFamily: FONT.bold,
-    color: '#FFFFFF',
-    fontWeight: '700',
-    fontSize: 16,
+  mascot: {
+    height: 52,
+    // aspectRatio alone is ignored on react-native-web (the element then takes
+    // the PNG's natural 260px width and centres the art inside it), so the
+    // width is explicit. 77 = 52 * 260 / 176.
+    width: 77,
+    aspectRatio: 260 / 176,
   },
 });

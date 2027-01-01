@@ -22,6 +22,19 @@ import { FinancialOverviewCard } from '../components/cards/FinancialOverviewCard
 import { GoalCard } from '../components/goals/GoalCard';
 import { TransactionRowItem } from '../components/transactions/TransactionRowItem';
 import { getCurrentPeriodLabel } from '../../utils/date';
+import { Ionicons } from '@expo/vector-icons';
+
+/** Quick-action tints sampled from Tabi's reference; single-file, so kept local. */
+const ACTION_TINTS = {
+  light: {
+    catat: { bg: '#CAE8D5', text: '#0F3B2B', icon: '#14382C' },
+    pindai: { bg: '#FEE9C0', text: '#6B4212', icon: '#A4701F' },
+  },
+  dark: {
+    catat: { bg: '#1A3328', text: '#9FE3BE', icon: '#9FE3BE' },
+    pindai: { bg: '#2E2415', text: '#F0C27B', icon: '#F0C27B' },
+  },
+} as const;
 
 type HomeScreenProps = {
   totalBalance: number;
@@ -100,7 +113,8 @@ export const HomeScreen = React.memo(function HomeScreen({
   onClassifyTransaction,
   bottomSafeInset = LAYOUT.bottomSafeHeight,
 }: HomeScreenProps) {
-  const { colors } = useThemeContext();
+  const { colors, isDark } = useThemeContext();
+  const tint = isDark ? ACTION_TINTS.dark : ACTION_TINTS.light;
 
   return (
     <ScrollView
@@ -122,35 +136,24 @@ export const HomeScreen = React.memo(function HomeScreen({
         onPressManagePortfolio={onOpenAutoPortfolio}
       />
 
-      {/* Quick Actions */}
+      {/* Quick Actions — two sibling pastel buttons, each with an icon */}
       <View style={styles.actionsRow}>
         <TouchableOpacity
-          style={[styles.btnPrimary, { backgroundColor: colors.isDark ? '#2D6A4F' : colors.primary }]}
+          style={[styles.actionBtn, { backgroundColor: tint.catat.bg }]}
           onPress={onOpenAddModal}
           activeOpacity={0.85}
         >
-          <Text style={styles.btnPrimaryText}>Catat Transaksi</Text>
+          <Ionicons name="add-circle-outline" size={18} color={tint.catat.icon} />
+          <Text style={[styles.actionBtnText, { color: tint.catat.text }]}>Catat Transaksi</Text>
         </TouchableOpacity>
 
         <TouchableOpacity
-          style={[
-            styles.btnSecondary,
-            {
-              backgroundColor: colors.isDark ? '#1C1C1E' : colors.mintBg,
-              borderColor: colors.isDark ? colors.border : colors.mintBorder,
-            },
-          ]}
+          style={[styles.actionBtn, { backgroundColor: tint.pindai.bg }]}
           onPress={onScanReceipt}
           activeOpacity={0.85}
         >
-          <Text
-            style={[
-              styles.btnSecondaryText,
-              { color: colors.isDark ? colors.secondary : colors.primary },
-            ]}
-          >
-            Pindai Struk
-          </Text>
+          <Ionicons name="scan-outline" size={18} color={tint.pindai.icon} />
+          <Text style={[styles.actionBtnText, { color: tint.pindai.text }]}>Pindai Struk</Text>
         </TouchableOpacity>
       </View>
 
@@ -252,28 +255,17 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     gap: 10,
   },
-  btnPrimary: {
+  // Both quick actions share one geometry; only the tint differs.
+  actionBtn: {
     flex: 1,
     height: 48,
     borderRadius: 14,
+    flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
+    gap: 8,
   },
-  btnPrimaryText: {
-    fontFamily: FONT.bold,
-    color: '#FFFFFF',
-    fontWeight: '700',
-    fontSize: 14,
-  },
-  btnSecondary: {
-    flex: 1,
-    height: 48,
-    borderRadius: 14,
-    borderWidth: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  btnSecondaryText: {
+  actionBtnText: {
     fontFamily: FONT.bold,
     fontWeight: '700',
     fontSize: 14,

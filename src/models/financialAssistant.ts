@@ -10,7 +10,8 @@ export type AssistantCtaAction =
   | 'NAVIGATE_CLASSIFY'
   | 'NAVIGATE_GOALS'
   | 'VIEW_STS_BREAKDOWN'
-  | 'VIEW_TRANSACTIONS';
+  | 'VIEW_TRANSACTIONS'
+  | 'NAVIGATE_BUDGET';
 
 export type AssistantCta = {
   action: AssistantCtaAction;
@@ -83,7 +84,10 @@ export type FinoraAssistantState = {
   isLoading: boolean;
   loading?: boolean;
   isFallback: boolean;
-  error: string | null;
+  /** Why the AI narration is missing; null when it succeeded or was bypassed. */
+  narrationError?: 'rate_limited' | 'failed' | null;
+  /** True when refresh() has another same-priority insight to rotate to. */
+  canRotate?: boolean;
   refresh: () => void;
   triggerAction?: () => void;
 };

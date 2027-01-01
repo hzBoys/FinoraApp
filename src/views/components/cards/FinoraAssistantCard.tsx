@@ -51,6 +51,8 @@ export const FinoraAssistantCard = React.memo(function FinoraAssistantCard({
   const isLoading = propIsLoading ?? assistantState?.isLoading ?? assistantState?.loading ?? false;
   const isFallback = propIsFallback ?? assistantState?.isFallback ?? false;
   const onRefresh = propOnRefresh ?? assistantState?.refresh;
+  const narrationError = assistantState?.narrationError ?? null;
+  const canRotate = assistantState?.canRotate ?? true;
 
   if (!presentation) {
     return null;
@@ -165,6 +167,9 @@ export const FinoraAssistantCard = React.memo(function FinoraAssistantCard({
                 name="refresh-outline"
                 size={18}
                 color={colors.textSecondary}
+                // Nothing to rotate to: still tappable (it re-requests the
+                // narrative), just visually quieter so it is not a false promise.
+                style={canRotate ? undefined : styles.refreshIdle}
               />
             </TouchableOpacity>
           )}
@@ -182,6 +187,13 @@ export const FinoraAssistantCard = React.memo(function FinoraAssistantCard({
       <Text style={[styles.explanation, { color: colors.textSecondary }]}>
         {explanation}
       </Text>
+      {narrationError && (
+        <Text style={[styles.narrationError, { color: colors.textMuted }]}>
+          {narrationError === 'rate_limited'
+            ? 'Narasi AI lagi penuh kuota, ini versi ringkasnya.'
+            : 'Narasi AI lagi nggak bisa dihubungi, ini versi ringkasnya.'}
+        </Text>
+      )}
       {isLoading && (
         <View style={styles.loadingContainer}>
           <ActivityIndicator
@@ -305,6 +317,14 @@ const styles = StyleSheet.create({
     fontFamily: FONT.semiBold,
     fontSize: 11,
     fontWeight: '600',
+  },
+  refreshIdle: {
+    opacity: 0.5,
+  },
+  narrationError: {
+    fontFamily: FONT.regular,
+    fontSize: 11,
+    lineHeight: 16,
   },
   refreshBtn: {
     width: 32,

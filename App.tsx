@@ -269,19 +269,28 @@ function MainApp() {
     goals: financialGoals.goals,
     isLoadingProfile: financialProfile.isLoading,
   });
+  // Numbers only: an inline object literal here got a new identity every render,
+  // which invalidated `facts` -> `context` -> the AI effect and fired a request
+  // per render, burning the Gemini quota.
+  const insightBudget = useMemo(
+    () => ({ totalBudget: budget.total_anggaran, totalUsed }),
+    [budget.total_anggaran, totalUsed]
+  );
   const financialInsights = useFinancialInsights({
     roleBreakdown: financialIntelligence.roleBreakdown,
     safeToSpend: financialIntelligence.safeToSpend,
     financialPosition: financialIntelligence.financialPosition,
     unclassifiedCount: financialIntelligence.unclassifiedCount,
+    metrics: financialIntelligence.metrics,
+    budget: insightBudget,
     goals: financialGoals.goalsWithProjections,
   });
   const assistantState = useFinancialAssistant({
-    insights: financialInsights.homeInsights,
+    // Full suppressed list (already priority-ordered). Rotation across those
+    // candidates lives in the controller; the engine's ordering is untouched.
+    insights: financialInsights.candidates,
     facts: financialInsights.facts,
-    profileIncomplete:
-      financialIntelligence.safeToSpend.status === 'incomplete_profile',
-    unclassifiedTxCount: financialIntelligence.unclassifiedCount,
+    userName: currentUser.nama,
   });
 
   const handleAssistantCta = useCallback(
@@ -303,6 +312,9 @@ function MainApp() {
         case 'NAVIGATE_GOALS':
           setIsGoalsAddMode(false);
           setIsGoalsModalOpen(true);
+          break;
+        case 'NAVIGATE_BUDGET':
+          setIsSetBudgetOpen(true);
           break;
       }
     },
@@ -464,7 +476,6 @@ function MainApp() {
       {/* Header */}
       <AppHeader
         userName={currentUser.nama}
-        avatarUri={currentUser.avatarUri}
         onPressProfile={() => handleSelectTab('profile')}
       />
 

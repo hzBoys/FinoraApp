@@ -1,10 +1,16 @@
 import {
   FinancialInsightFacts,
   FinancialInsightResult,
+  FinancialStateRecapState,
   FinoraInsight,
   InsightPriorityFamily,
   InsightType,
 } from '../models/financialInsights';
+
+/** ponytail: 3 bulan dana darurat = norma konservatif; ganti kalau metodologi resmi menetapkan 3-6. */
+const EMERGENCY_FUND_MIN_MONTHS = 3;
+/** ponytail: 0.9 = ambang "me pet" belum tervalidasi; satukan kalau P1 menetapkan. */
+const BUDGET_PRESSURE_RATIO = 0.9;
 
 const globalSubject = { kind: 'global', id: 'current_period' } as const;
 
@@ -25,6 +31,9 @@ const typeRank: Record<InsightType, number> = {
   goal_unprojectable: 2,
   goal_target_reached: 1,
   recorded_cash_flow_surplus: 2,
+  emergency_fund_thin: 1,
+  budget_pressure: 2,
+  financial_state_recap: 1,
 };
 
 function formatRupiah(amount: number): string {
@@ -48,6 +57,89 @@ function globalInsight(
     title,
     body,
     metric,
+  };
+}
+
+
+function budgetUtilizationRatio(facts: FinancialInsightFacts): number | null {
+  if (facts.budget.totalBudget <= 0) return null;
+  return facts.budget.totalUsed / facts.budget.totalBudget;
+}
+
+/**
+ * Recap state, decided in order and stopping at the first match. `null` means
+ * "healthy" is not earned yet, so it falls through to neutral.
+ */
+function resolveRecapState(facts: FinancialInsightFacts): FinancialStateRecapState {
+  // Both "can't judge yet" states: incomplete profile and the pending-methodology
+  // state. Keeping both here means a recap never rides along beside the
+  // profile-incomplete insight.
+  if (
+    facts.safeToSpend.status === 'incomplete_profile' ||
+    facts.safeToSpend.status === 'methodology_pending'
+  ) {
+    return 'insufficient_data';
+  }
+  if (facts.financialPosition.status === 'incomplete') return 'no_transactions';
+
+  const ratio = budgetUtilizationRatio(facts);
+  const coverage = facts.metrics.emergencyFundCoverage;
+  const isHealthy =
+    facts.financialPosition.status === 'recorded_cash_flow_surplus' &&
+    facts.safeToSpend.status === 'ready' &&
+    facts.safeToSpend.shortfall === 0 &&
+    ratio !== null &&
+    ratio < BUDGET_PRESSURE_RATIO &&
+    (coverage === null || coverage >= EMERGENCY_FUND_MIN_MONTHS);
+
+  return isHealthy ? 'healthy' : 'neutral';
+}
+
+function recapInsight(facts: FinancialInsightFacts): FinoraInsight {
+  const state = resolveRecapState(facts);
+  const ratio = budgetUtilizationRatio(facts);
+  const coverage = facts.metrics.emergencyFundCoverage;
+
+  const heading: Record<FinancialStateRecapState, { title: string; label: string; body: string; group: FinoraInsight['group'] }> = {
+    healthy: {
+      title: 'Kondisi keuangan lagi sehat',
+      label: 'Kondisi bulan ini',
+      body: `Arus kas bulan ini masih surplus, anggaran terpakai ${Math.round((ratio ?? 0) * 100)}%, dan dana darurat kamu cukup. Pertahankan ritmenya, dan pertimbangkan menambah alokasi tabungan selagi longgar.`,
+      group: 'progress',
+    },
+    neutral: {
+      title: 'Semua masih wajar bulan ini',
+      label: 'Kondisi bulan ini',
+      body:
+        coverage === null
+          ? 'Belum ada sinyal yang perlu ditangani mendesak bulan ini. Lengkapi dana daruratmu biar penilaiannya makin lengkap, lalu cek lagi bulan depan.'
+          : `Belum ada sinyal yang perlu ditangani mendesak bulan ini. Dana daruratmu sekitar ${coverage} bulan, jadi masih ada ruang untuk dirapikan.`,
+      group: 'progress',
+    },
+    no_transactions: {
+      title: 'Belum ada transaksi periode ini',
+      label: 'Data transaksi',
+      body: 'Belum ada mutasi tercatat di periode ini, jadi arus kas belum bisa dinilai. Yuk catat transaksi pertamamu supaya Finora bisa mulai membaca polamu.',
+      group: 'needs_attention',
+    },
+    insufficient_data: {
+      title: 'Profil keuangan belum lengkap',
+      label: 'Kelengkapan profil',
+      body: 'Profil keuanganmu belum lengkap, jadi kondisi bulan ini belum bisa dinilai. Lengkapi penghasilan, biaya pokok, dan komitmenmu dulu, nanti Finora rangkum otomatis.',
+      group: 'needs_attention',
+    },
+  };
+
+  const copy = heading[state];
+  return {
+    id: `financial_state_recap:${state}`,
+    type: 'financial_state_recap',
+    group: copy.group,
+    priorityFamily: 'progress_positive_current_state',
+    subject: globalSubject,
+    title: copy.title,
+    body: copy.body,
+    metric: { label: copy.label, periodKey: facts.periodKey },
   };
 }
 
@@ -117,6 +209,36 @@ export function detectFinancialInsights(facts: FinancialInsightFacts): FinoraIns
     ));
   }
 
+  const coverage = facts.metrics.emergencyFundCoverage;
+  if (coverage !== null && coverage < EMERGENCY_FUND_MIN_MONTHS) {
+    push(globalInsight(
+      'emergency_fund_thin',
+      'commitment_capacity',
+      'Dana darurat masih tipis',
+      `Dana darurat kamu baru menutup sekitar ${coverage} bulan biaya hidup.`,
+      // Coverage in months lives in `amount`; the context adapter forwards it as rawValue.
+      { label: 'Dana darurat', amount: coverage, periodKey: facts.periodKey }
+    ));
+  }
+
+  const ratio = budgetUtilizationRatio(facts);
+  if (ratio !== null && ratio >= BUDGET_PRESSURE_RATIO) {
+    const pct = Math.round(ratio * 100);
+    const over = Math.max(0, facts.budget.totalUsed - facts.budget.totalBudget);
+    push(globalInsight(
+      'budget_pressure',
+      'recorded_financial_flow',
+      'Anggaran hampir habis',
+      over > 0
+        ? `Anggaran bulan ini sudah terpakai ${pct}%, lewat ${formatRupiah(over)} dari batas.`
+        : `Anggaran bulan ini sudah terpakai ${pct}% dari batas yang kamu tetapkan.`,
+      { label: 'Pemakaian anggaran', amount: facts.budget.totalUsed, count: pct, periodKey: facts.periodKey }
+    ));
+  }
+
+  // Always produced as a candidate; suppressed later if any real insight exists.
+  push(recapInsight(facts));
+
   facts.goals.forEach((goal) => {
     if (goal.status !== 'in_progress') return;
     const subject = { kind: 'goal' as const, id: goal.id, name: goal.name };
@@ -170,7 +292,7 @@ export function suppressFinancialInsights(
   facts: FinancialInsightFacts
 ): FinoraInsight[] {
   const seen = new Set<string>();
-  return candidates.filter((candidate) => {
+  const filtered = candidates.filter((candidate) => {
     if (seen.has(candidate.id)) return false;
     seen.add(candidate.id);
     if (candidate.type === 'safe_to_spend_shortfall') return facts.safeToSpend.status === 'ready';
@@ -183,6 +305,32 @@ export function suppressFinancialInsights(
     }
     return true;
   });
+
+  // A recap must never crowd out a real insight. The one exception is a healthy
+  // recap: "cash surplus" is good news, not a problem, and the recap says more
+  // (surplus + budget headroom + emergency fund) than the surplus line alone.
+  // Only *that* recap outranks the surplus — never a shortfall, thin emergency
+  // fund, budget pressure or unclassified transactions.
+  const healthyRecap = filtered.find(
+    (candidate) =>
+      candidate.type === 'financial_state_recap' && candidate.id.endsWith(':healthy')
+  );
+
+  const hasRealInsight = filtered.some(
+    (candidate) =>
+      candidate.type !== 'financial_state_recap' &&
+      !(healthyRecap && candidate.type === 'recorded_cash_flow_surplus')
+  );
+
+  // The surplus line is redundant once a healthy recap survives: the recap
+  // already states the surplus alongside the rest, so drop it unconditionally.
+  const withoutSurplus = healthyRecap
+    ? filtered.filter((candidate) => candidate.type !== 'recorded_cash_flow_surplus')
+    : filtered;
+
+  if (!hasRealInsight) return withoutSurplus;
+
+  return withoutSurplus.filter((candidate) => candidate.type !== 'financial_state_recap');
 }
 
 function compareInsights(a: FinoraInsight, b: FinoraInsight): number {

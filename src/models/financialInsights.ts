@@ -1,4 +1,5 @@
 import {
+  FinancialMetrics,
   FinancialPositionResult,
   SafeToSpendResult,
 } from './financialIntelligence';
@@ -12,7 +13,17 @@ export type InsightType =
   | 'goal_delayed'
   | 'goal_unprojectable'
   | 'goal_target_reached'
-  | 'recorded_cash_flow_surplus';
+  | 'recorded_cash_flow_surplus'
+  | 'emergency_fund_thin'
+  | 'budget_pressure'
+  | 'financial_state_recap';
+
+/** Recap sub-state; part of the recap id so it stays a distinct insight. */
+export type FinancialStateRecapState =
+  | 'healthy'
+  | 'neutral'
+  | 'no_transactions'
+  | 'insufficient_data';
 
 export type InsightGroup = 'needs_attention' | 'opportunity' | 'progress';
 
@@ -53,6 +64,14 @@ export type FinancialInsightFacts = {
     'status' | 'netCashFlow' | 'observedInflow' | 'observedOutflow'
   >;
   unclassifiedCount: number;
+  metrics: {
+    emergencyFundCoverage: number | null;
+    savingsCapacity: number | null;
+    availableLiquidity: number;
+    discretionarySpending: number;
+    observedMonthlySpending: number;
+  };
+  budget: { totalBudget: number; totalUsed: number };
   goals: readonly Pick<
     GoalWithProjection,
     | 'id'
@@ -72,6 +91,8 @@ export type BuildFinancialInsightFactsInput = {
   safeToSpend: SafeToSpendResult;
   financialPosition: FinancialPositionResult;
   unclassifiedCount: number;
+  metrics: FinancialMetrics;
+  budget: { totalBudget: number; totalUsed: number };
   goals: readonly GoalWithProjection[];
 };
 

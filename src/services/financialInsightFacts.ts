@@ -20,6 +20,17 @@ export function buildFinancialInsightFacts(
       observedOutflow: input.financialPosition.observedOutflow,
     },
     unclassifiedCount: Math.max(0, input.unclassifiedCount),
+    metrics: {
+      emergencyFundCoverage: input.metrics.emergencyFundCoverage,
+      savingsCapacity: input.metrics.savingsCapacity,
+      availableLiquidity: input.metrics.availableLiquidity,
+      discretionarySpending: input.metrics.discretionarySpending,
+      observedMonthlySpending: input.metrics.observedMonthlySpending,
+    },
+    budget: {
+      totalBudget: Math.max(0, input.budget.totalBudget),
+      totalUsed: Math.max(0, input.budget.totalUsed),
+    },
     goals: input.goals.map((goal) => ({
       id: goal.id,
       name: goal.name,
