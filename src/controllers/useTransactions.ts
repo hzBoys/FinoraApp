@@ -187,6 +187,8 @@ export function useTransactions(
             item.id === tempId ? { ...item, id: res.transactionId as string } : item
           )
         );
+      } else {
+        setTransactions((prev) => prev.filter((item) => item.id !== tempId));
       }
       return res;
     }

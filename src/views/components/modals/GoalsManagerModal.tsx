@@ -1,7 +1,6 @@
 import React, { useState } from 'react';
 import {
   KeyboardAvoidingView,
-  Modal,
   Platform,
   ScrollView,
   StyleSheet,
@@ -14,7 +13,9 @@ import { Ionicons } from '@expo/vector-icons';
 import { useThemeContext } from '../../../context/ThemeContext';
 import { LAYOUT } from '../../../constants/theme';
 import { FONT } from '../../../constants/typography';
-import { showFinoraDialog } from '../feedback/FinoraFeedback';
+import { CalendarDatePickerModal } from './CalendarDatePickerModal';
+import { formatToDisplay, getDeviceNow } from '../../../utils/date';
+import { FinoraModal, showFinoraDialog } from '../feedback/FinoraFeedback';
 import {
   FinancialGoal,
   GoalInput,
@@ -72,7 +73,8 @@ export const GoalsManagerModal: React.FC<GoalsManagerModalProps> = ({
   const [formTargetStr, setFormTargetStr] = useState('');
   const [formInitialStr, setFormInitialStr] = useState('');
   const [formMonthlyStr, setFormMonthlyStr] = useState('');
-  const [formTargetDate, setFormTargetDate] = useState('');
+  const [formTargetDate, setFormTargetDate] = useState<string | null>(null);
+  const [isCalendarOpen, setIsCalendarOpen] = useState(false);
   const [formNotes, setFormNotes] = useState('');
   const [formError, setFormError] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -83,7 +85,8 @@ export const GoalsManagerModal: React.FC<GoalsManagerModalProps> = ({
     setFormTargetStr('');
     setFormInitialStr('');
     setFormMonthlyStr('');
-    setFormTargetDate('');
+    setFormTargetDate(null);
+    setIsCalendarOpen(false);
     setFormNotes('');
     setFormError('');
     setEditingGoal(null);
@@ -101,7 +104,7 @@ export const GoalsManagerModal: React.FC<GoalsManagerModalProps> = ({
     setFormTargetStr(formatRupiahInput(String(goal.target_amount)));
     setFormInitialStr(goal.initial_progress > 0 ? formatRupiahInput(String(goal.initial_progress)) : '');
     setFormMonthlyStr(goal.monthly_allocation > 0 ? formatRupiahInput(String(goal.monthly_allocation)) : '');
-    setFormTargetDate(goal.target_date || '');
+    setFormTargetDate(goal.target_date ?? null);
     setFormNotes(goal.notes || '');
     setFormError('');
     setMode('edit');
@@ -132,7 +135,7 @@ export const GoalsManagerModal: React.FC<GoalsManagerModalProps> = ({
           target_amount: targetAmount,
           initial_progress: initialProgress,
           monthly_allocation: monthlyAllocation,
-          target_date: formTargetDate.trim() || null,
+          target_date: formTargetDate,
           status: 'in_progress',
           notes: formNotes.trim() || null,
         };
@@ -150,7 +153,7 @@ export const GoalsManagerModal: React.FC<GoalsManagerModalProps> = ({
           target_amount: targetAmount,
           initial_progress: initialProgress,
           monthly_allocation: monthlyAllocation,
-          target_date: formTargetDate.trim() || null,
+          target_date: formTargetDate,
           notes: formNotes.trim() || null,
         };
         const ok = await onUpdateGoal(editingGoal.id, updates);
@@ -184,7 +187,7 @@ export const GoalsManagerModal: React.FC<GoalsManagerModalProps> = ({
   };
 
   return (
-    <Modal visible={visible} animationType="slide" transparent onRequestClose={onClose}>
+    <FinoraModal visible={visible} animationType="slide" transparent onRequestClose={isCalendarOpen ? () => setIsCalendarOpen(false) : onClose}>
       <View style={{ flex: 1 }}>
         <KeyboardAvoidingView
           behavior={Platform.OS === 'ios' ? 'padding' : undefined}
@@ -536,22 +539,23 @@ export const GoalsManagerModal: React.FC<GoalsManagerModalProps> = ({
                 {/* Target Date */}
                 <View style={styles.formGroup}>
                   <Text style={[styles.fieldLabel, { color: colors.textSecondary }]}>
-                    Batas Waktu (Target Date: YYYY-MM-DD, opsional)
+                    Batas Waktu (opsional)
                   </Text>
-                  <TextInput
-                    style={[
-                      styles.input,
-                      {
-                        backgroundColor: isDark ? '#1C1C1E' : colors.surface,
-                        borderColor: colors.border,
-                        color: colors.textPrimary,
-                      },
-                    ]}
-                    value={formTargetDate}
-                    onChangeText={setFormTargetDate}
-                    placeholder="2027-12-31"
-                    placeholderTextColor={colors.textMuted}
-                  />
+                  <TouchableOpacity
+                    accessibilityRole="button"
+                    accessibilityLabel="Pilih batas waktu target"
+                    onPress={() => setIsCalendarOpen(true)}
+                    style={[styles.input, { justifyContent: 'center', backgroundColor: colors.surface, borderColor: colors.border }]}
+                  >
+                    <Text style={{ color: formTargetDate ? colors.textPrimary : colors.textMuted }}>
+                      {formTargetDate ? formatToDisplay(formTargetDate) : 'Pilih tanggal'}
+                    </Text>
+                  </TouchableOpacity>
+                  {formTargetDate && (
+                    <TouchableOpacity accessibilityRole="button" style={styles.clearDeadline} onPress={() => setFormTargetDate(null)}>
+                      <Text style={{ color: colors.textSecondary }}>Hapus batas waktu</Text>
+                    </TouchableOpacity>
+                  )}
                 </View>
 
                 {/* Notes */}
@@ -601,12 +605,20 @@ export const GoalsManagerModal: React.FC<GoalsManagerModalProps> = ({
             )}
           </View>
         </KeyboardAvoidingView>
+        {visible && isCalendarOpen && (
+          <CalendarDatePickerModal
+            selectedDate={formTargetDate ?? getDeviceNow().isoDate}
+            onSelectDate={({ isoDate }) => setFormTargetDate(isoDate)}
+            onClose={() => setIsCalendarOpen(false)}
+          />
+        )}
       </View>
-    </Modal>
+    </FinoraModal>
   );
 };
 
 const styles = StyleSheet.create({
+  clearDeadline: { minHeight: 44, alignSelf: 'flex-start', justifyContent: 'center' },
   backdrop: {
     flex: 1,
     backgroundColor: 'rgba(0, 0, 0, 0.45)',

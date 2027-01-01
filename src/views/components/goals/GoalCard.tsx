@@ -8,6 +8,7 @@ import {
   GoalWithProjection,
   GoalsSummary,
 } from '../../../models/financialGoals';
+import { requiredMonthly } from '../../../services/financialCalculationEngine';
 
 const GOAL_TYPE_ICONS: Record<GoalType, keyof typeof Ionicons.glyphMap> = {
   emergency_fund: 'shield-checkmark-outline',
@@ -242,6 +243,12 @@ export const GoalCard: React.FC<GoalCardProps> = ({
                   <Text style={[styles.projectionNote, { color: colors.textMuted }]}>
                     {goal.is_target_met
                       ? 'Selesai'
+                      : goal.months_until_deadline !== null
+                      ? // Deadline set: show the time left and the pace it demands.
+                        `${goal.months_until_deadline} bulan lagi · Rp${requiredMonthly(
+                          goal.remaining_target,
+                          goal.months_until_deadline
+                        ).toLocaleString('id-ID')}/bln`
                       : goal.projected_months !== null
                       ? `~${goal.projected_months} bulan lagi`
                       : 'Alokasi Rp0'}

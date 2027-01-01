@@ -9,7 +9,6 @@
 import React, { useState } from 'react';
 import {
   KeyboardAvoidingView,
-  Modal,
   Platform,
   ScrollView,
   StyleSheet,
@@ -22,7 +21,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useThemeContext } from '../../../context/ThemeContext';
 import { LAYOUT } from '../../../constants/theme';
 import { FONT } from '../../../constants/typography';
-import { showFinoraToast } from '../feedback/FinoraFeedback';
+import { FinoraModal, showFinoraToast } from '../feedback/FinoraFeedback';
 import {
   FinancialProfile,
   EmploymentStatus,
@@ -258,7 +257,7 @@ export const FinancialProfileModal: React.FC<FinancialProfileModalProps> = ({
   });
 
   return (
-    <Modal visible={visible} animationType="slide" transparent onRequestClose={onClose}>
+    <FinoraModal visible={visible} animationType="slide" transparent onRequestClose={onClose}>
       <KeyboardAvoidingView
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
         style={styles.backdrop}
@@ -663,7 +662,7 @@ export const FinancialProfileModal: React.FC<FinancialProfileModalProps> = ({
           </ScrollView>
         </View>
       </KeyboardAvoidingView>
-    </Modal>
+    </FinoraModal>
   );
 };
 

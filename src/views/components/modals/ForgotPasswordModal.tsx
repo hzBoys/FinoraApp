@@ -2,7 +2,6 @@ import React, { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   KeyboardAvoidingView,
-  Modal,
   Platform,
   ScrollView,
   StyleSheet,
@@ -14,7 +13,7 @@ import {
 import { useThemeContext } from '../../../context/ThemeContext';
 import { useAuthContext } from '../../../context/AuthContext';
 import { FONT } from '../../../constants/typography';
-import { showFinoraDialog, showFinoraToast } from '../feedback/FinoraFeedback';
+import { FinoraModal, showFinoraDialog, showFinoraToast } from '../feedback/FinoraFeedback';
 import { LAYOUT } from '../../../constants/theme';
 import { Ionicons } from '@expo/vector-icons';
 
@@ -152,7 +151,7 @@ export const ForgotPasswordModal: React.FC<ForgotPasswordModalProps> = ({
   };
 
   return (
-    <Modal visible={visible} animationType="slide" transparent onRequestClose={onClose}>
+    <FinoraModal visible={visible} animationType="slide" transparent onRequestClose={onClose}>
       <KeyboardAvoidingView
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
         style={styles.backdrop}
@@ -372,7 +371,7 @@ export const ForgotPasswordModal: React.FC<ForgotPasswordModalProps> = ({
           </ScrollView>
         </View>
       </KeyboardAvoidingView>
-    </Modal>
+    </FinoraModal>
   );
 };
 

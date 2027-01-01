@@ -42,6 +42,8 @@ export type GoalWithProjection = FinancialGoal & {
   progress_percentage: number;
   projected_months: number | null;
   projected_completion_date: string | null;
+  /** Months left until target_date; null when no deadline is set. */
+  months_until_deadline: number | null;
   deadline_status: DeadlineStatus;
   attributed_transaction_count: number;
   is_target_met: boolean;

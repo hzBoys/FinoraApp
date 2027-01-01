@@ -1,11 +1,11 @@
 import React, { useMemo, useState } from 'react';
 import {
-  Modal,
   StyleSheet,
   Text,
   TouchableOpacity,
   View,
 } from 'react-native';
+import { FinoraModal } from '../feedback/FinoraFeedback';
 import { useThemeContext } from '../../../context/ThemeContext';
 import { FONT } from '../../../constants/typography';
 import { LAYOUT } from '../../../constants/theme';
@@ -71,7 +71,7 @@ export const DateRangeFilterModal: React.FC<DateRangeFilterModalProps> = ({
   };
 
   return (
-    <Modal visible={visible} animationType="slide" transparent onRequestClose={onClose}>
+    <FinoraModal visible={visible} animationType="slide" transparent onRequestClose={onClose}>
       <View style={styles.backdrop}>
         <View
           style={[
@@ -262,7 +262,7 @@ export const DateRangeFilterModal: React.FC<DateRangeFilterModalProps> = ({
           </View>
         </View>
       </View>
-    </Modal>
+    </FinoraModal>
   );
 };
 

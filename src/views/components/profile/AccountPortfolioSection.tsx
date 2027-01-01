@@ -11,7 +11,7 @@ import { useThemeContext } from '../../../context/ThemeContext';
 import { FONT } from '../../../constants/typography';
 import { Account } from '../../../models/types';
 import { pillarLabel } from '../../../models/accountBrands';
-import { activeAccounts, archivedAccounts } from '../../../models/accountArchive';
+import { renderableAccounts } from '../../../models/accountSelection';
 import { formatRupiahInput, parseRupiahInput } from '../../../utils/currency';
 import { CategoryIconBadge } from '../icons/CategoryIconBadge';
 import { showFinoraDialog, showFinoraToast } from '../feedback/FinoraFeedback';
@@ -46,8 +46,10 @@ export const AccountPortfolioSection: React.FC<Props> = ({
   const [editing, setEditing] = useState<{ namaAkun: string; mode: 'saldo' | 'nama' } | null>(null);
   const [inputValue, setInputValue] = useState('');
 
-  const [active, archived] = useMemo(
-    () => [activeAccounts(accounts, isArchived), archivedAccounts(accounts, isArchived)],
+  // Pillar-named seed rows (Bank/E-Wallet/Investasi) are display-only filtered
+  // here; they stay in state and in the dashboard totals.
+  const { active, archived } = useMemo(
+    () => renderableAccounts(accounts, isArchived),
     [accounts, isArchived]
   );
 
@@ -272,52 +274,52 @@ const PortfolioAccountRow = React.memo(function PortfolioAccountRow({
       </View>
 
       <View style={styles.actionRow}>
-        {archivedRow ? (
-          <TouchableOpacity
-            style={[styles.actionChip, { borderColor: colors.border }]}
-            onPress={() => onRestore(acc.nama_akun)}
-            activeOpacity={0.75}
-          >
-            <Ionicons name="refresh" size={12} color={colors.textSecondary} />
-            <Text style={[styles.actionChipText, { color: colors.textSecondary }]}>
-              Pulihkan
-            </Text>
-          </TouchableOpacity>
-        ) : (
-          <>
+          {archivedRow ? (
             <TouchableOpacity
               style={[styles.actionChip, { borderColor: colors.border }]}
-              onPress={() => openSaldo(acc)}
+              onPress={() => onRestore(acc.nama_akun)}
               activeOpacity={0.75}
             >
-              <Ionicons name="cash-outline" size={12} color={colors.textSecondary} />
+              <Ionicons name="refresh" size={12} color={colors.textSecondary} />
               <Text style={[styles.actionChipText, { color: colors.textSecondary }]}>
-                Ubah saldo
+                Pulihkan
               </Text>
             </TouchableOpacity>
-            <TouchableOpacity
-              style={[styles.actionChip, { borderColor: colors.border }]}
-              onPress={() => openRename(acc)}
-              activeOpacity={0.75}
-            >
-              <Ionicons name="pencil-outline" size={12} color={colors.textSecondary} />
-              <Text style={[styles.actionChipText, { color: colors.textSecondary }]}>
-                Ganti nama
-              </Text>
-            </TouchableOpacity>
-            <TouchableOpacity
-              style={[styles.actionChip, { borderColor: colors.border }]}
-              onPress={() => confirmArchive(acc)}
-              activeOpacity={0.75}
-            >
-              <Ionicons name="archive-outline" size={12} color={colors.textSecondary} />
-              <Text style={[styles.actionChipText, { color: colors.textSecondary }]}>
-                Arsipkan
-              </Text>
-            </TouchableOpacity>
-          </>
-        )}
-      </View>
+          ) : (
+            <>
+              <TouchableOpacity
+                style={[styles.actionChip, { borderColor: colors.border }]}
+                onPress={() => openSaldo(acc)}
+                activeOpacity={0.75}
+              >
+                <Ionicons name="cash-outline" size={12} color={colors.textSecondary} />
+                <Text style={[styles.actionChipText, { color: colors.textSecondary }]}>
+                  Ubah saldo
+                </Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[styles.actionChip, { borderColor: colors.border }]}
+                onPress={() => openRename(acc)}
+                activeOpacity={0.75}
+              >
+                <Ionicons name="pencil-outline" size={12} color={colors.textSecondary} />
+                <Text style={[styles.actionChipText, { color: colors.textSecondary }]}>
+                  Ganti nama
+                </Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[styles.actionChip, { borderColor: colors.border }]}
+                onPress={() => confirmArchive(acc)}
+                activeOpacity={0.75}
+              >
+                <Ionicons name="archive-outline" size={12} color={colors.textSecondary} />
+                <Text style={[styles.actionChipText, { color: colors.textSecondary }]}>
+                  Arsipkan
+                </Text>
+              </TouchableOpacity>
+            </>
+          )}
+        </View>
     </>
   );
 });

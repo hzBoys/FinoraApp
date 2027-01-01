@@ -2,7 +2,6 @@ import React, { useEffect, useState } from 'react';
 import {
   Keyboard,
   KeyboardAvoidingView,
-  Modal,
   Platform,
   ScrollView,
   StyleSheet,
@@ -11,6 +10,7 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
+import { FinoraModal } from '../feedback/FinoraFeedback';
 import { useThemeContext } from '../../../context/ThemeContext';
 import { LAYOUT } from '../../../constants/theme';
 import { FONT } from '../../../constants/typography';
@@ -21,6 +21,7 @@ import { CalendarDatePickerModal } from '../modals/CalendarDatePickerModal';
 import { getDeviceNow, SelectedDateResult } from '../../../utils/date';
 import { formatRupiahInput, parseRupiahInput } from '../../../utils/currency';
 import { Ionicons } from '@expo/vector-icons';
+import { selectTransactionAccount } from '../../../models/accountSelection';
 
 const EXPENSE_CATS = [
   'Makan',
@@ -35,8 +36,10 @@ const EXPENSE_CATS = [
 type AddTransactionModalProps = {
   visible: boolean;
   onClose: () => void;
-  onSave: (tx: Tx) => void;
-  accounts?: Account[];
+  onSave: (tx: Tx) => Promise<{ transactionId: string | null } | null>;
+  accounts: Account[];
+  accountsLoading: boolean;
+  onAddAccount: () => void;
   goals?: FinancialGoal[];
   bottomSafeInset?: number;
 };
@@ -45,7 +48,9 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
   visible,
   onClose,
   onSave,
-  accounts = [],
+  accounts,
+  accountsLoading,
+  onAddAccount,
   goals = [],
   bottomSafeInset = LAYOUT.bottomSafeHeight,
 }) => {
@@ -55,9 +60,9 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
   const [amountStr, setAmountStr] = useState('');
   const [isIncome, setIsIncome] = useState(false);
   const [cat, setCat] = useState<string>('Makan');
-  const [selectedAccountId, setSelectedAccountId] = useState<number | string>(
-    accounts.length > 0 ? accounts[0].account_id : 1
-  );
+  const [selectedAccountId, setSelectedAccountId] = useState<Account['account_id'] | null>(null);
+  const [isSaving, setIsSaving] = useState(false);
+  const selectedAccount = selectTransactionAccount(accounts, selectedAccountId);
   const [selectedGoalId, setSelectedGoalId] = useState<string | null>(null);
 
   // Dynamic device date
@@ -65,21 +70,12 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
   const [isCalendarOpen, setIsCalendarOpen] = useState(false);
   const [error, setError] = useState('');
 
-  const accountList =
-    accounts.length > 0
-      ? accounts
-      : [
-          { account_id: 1, nama_akun: 'Bank', tipe: 'bank' as const, saldo: 0, user_id: 1, updated_at: '' },
-          { account_id: 2, nama_akun: 'E-Wallet', tipe: 'ewallet' as const, saldo: 0, user_id: 1, updated_at: '' },
-          { account_id: 3, nama_akun: 'Investasi', tipe: 'investasi' as const, saldo: 0, user_id: 1, updated_at: '' },
-        ];
-
   const resetForm = () => {
     setName('');
     setAmountStr('');
     setIsIncome(false);
     setCat('Makan');
-    setSelectedAccountId(accountList[0]?.account_id ?? 1);
+    setSelectedAccountId(null);
     setSelectedGoalId(null);
     setDateInfo(getDeviceNow());
     setIsCalendarOpen(false);
@@ -92,18 +88,13 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
     }
   }, [visible]);
 
-  useEffect(() => {
-    if (accountList.length > 0 && !accountList.some((a) => a.account_id === selectedAccountId)) {
-      setSelectedAccountId(accountList[0].account_id);
-    }
-  }, [accounts]);
-
   const handleClose = () => {
     resetForm();
     onClose();
   };
 
-  const handleSave = () => {
+  const handleSave = async () => {
+    if (isSaving) return;
     const trimmedName = name.trim();
     if (!trimmedName) {
       setError('Nama transaksi wajib diisi.');
@@ -115,7 +106,10 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
       return;
     }
 
-    const selectedAccount = accountList.find((a) => a.account_id === selectedAccountId);
+    if (!selectedAccount) {
+      setError('Pilih akun aktif sebelum menyimpan transaksi.');
+      return;
+    }
 
     const newTx: Tx = {
       id: Date.now(),
@@ -124,8 +118,8 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
       cat: isIncome ? 'Pemasukan' : cat,
       amount: numAmount,
       income: isIncome,
-      account_id: selectedAccountId,
-      metode_bayar: selectedAccount?.nama_akun ?? 'Bank',
+      account_id: selectedAccount.account_id,
+      metode_bayar: selectedAccount.nama_akun,
       goal_id: !isIncome && selectedGoalId ? selectedGoalId : null,
       financial_role_override:
         !isIncome && (selectedGoalId || cat === 'Tabungan')
@@ -133,10 +127,12 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
           : null,
     };
 
-    // AddTransactionModal closes on the tap; useTransactions prepends the row
-    // locally first and only then awaits the server, so nothing waits on it.
-    void onSave(newTx);
-    handleClose();
+    setIsSaving(true);
+    try {
+      if (await onSave(newTx)) handleClose();
+    } finally {
+      setIsSaving(false);
+    }
   };
 
   const dateLabel = dateInfo.isToday
@@ -144,7 +140,7 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
     : dateInfo.fullDisplay;
 
   return (
-    <Modal visible={visible} animationType="slide" transparent onRequestClose={handleClose}>
+    <FinoraModal visible={visible} animationType="slide" transparent onRequestClose={() => { if (!isSaving) handleClose(); }}>
       <View style={{ flex: 1 }}>
         <KeyboardAvoidingView
           behavior={Platform.OS === 'ios' ? 'padding' : undefined}
@@ -404,8 +400,22 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
 
               {/* Pilihan Akun Keuangan */}
               <Text style={[styles.label, { color: colors.textSecondary }]}>Akun Keuangan (Sumber/Tujuan) *</Text>
+              {accounts.length === 0 ? (
+                <View>
+                  <Text style={[styles.label, { color: colors.textSecondary }]}>
+                    {accountsLoading ? 'Memuat akun aktif…' : 'Belum ada akun aktif bernama. Tambahkan akun di Portofolio atau pulihkan akun yang terarsip di Profil.'}
+                  </Text>
+                  {!accountsLoading && (
+                    <TouchableOpacity accessibilityRole="button" style={styles.catChip} onPress={onAddAccount} disabled={isSaving}>
+                      <Text style={[styles.catChipText, { color: colors.textPrimary }]}>Tambah akun</Text>
+                    </TouchableOpacity>
+                  )}
+                </View>
+              ) : selectedAccountId !== null && !selectedAccount ? (
+                <Text style={[styles.label, { color: colors.expenseText }]}>Akun pilihan tidak tersedia. Pilih akun aktif lain.</Text>
+              ) : null}
               <View style={styles.catGrid}>
-                {accountList.map((acc) => {
+                {accounts.map((acc) => {
                   const active = selectedAccountId === acc.account_id;
                   return (
                     <TouchableOpacity
@@ -428,6 +438,9 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
                         },
                       ]}
                       onPress={() => setSelectedAccountId(acc.account_id)}
+                      accessibilityRole="button"
+                      accessibilityState={{ selected: active, disabled: isSaving }}
+                      disabled={isSaving}
                       activeOpacity={0.7}
                     >
                       <CategoryIconBadge categoryOrType={acc.nama_akun} size={24} iconSize={12} borderRadius={6} />
@@ -487,6 +500,7 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
                     },
                   ]}
                   onPress={handleClose}
+                  disabled={isSaving}
                   activeOpacity={0.7}
                 >
                   <Text style={[styles.cancelBtnText, { color: colors.textSecondary }]}>Batal</Text>
@@ -494,12 +508,13 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
                 <TouchableOpacity
                   style={[
                     styles.submitBtn,
-                    { backgroundColor: isDark ? '#2D6A4F' : colors.primary },
+                    { backgroundColor: isDark ? '#2D6A4F' : colors.primary, opacity: !selectedAccount || isSaving ? 0.5 : 1 },
                   ]}
                   onPress={handleSave}
+                  disabled={!selectedAccount || isSaving}
                   activeOpacity={0.85}
                 >
-                  <Text style={styles.submitBtnText}>Simpan Transaksi</Text>
+                  <Text style={styles.submitBtnText}>{isSaving ? 'Menyimpan…' : 'Simpan Transaksi'}</Text>
                 </TouchableOpacity>
               </View>
             </ScrollView>
@@ -518,7 +533,7 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
           />
         )}
       </View>
-    </Modal>
+    </FinoraModal>
   );
 };
 

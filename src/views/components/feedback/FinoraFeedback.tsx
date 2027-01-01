@@ -4,6 +4,7 @@ import React, {
   useContext,
   useEffect,
   useMemo,
+  useLayoutEffect,
   useRef,
   useState,
 } from 'react';
@@ -12,6 +13,7 @@ import {
   Animated,
   BackHandler,
   Easing,
+  Modal,
   Platform,
   Pressable,
   StyleSheet,
@@ -20,6 +22,8 @@ import {
 } from 'react-native';
 import { useThemeContext } from '../../../context/ThemeContext';
 import { FONT } from '../../../constants/typography';
+import { LAYOUT } from '../../../constants/theme';
+import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   DialogAction,
   FinoraDialogOptions,
@@ -64,11 +68,52 @@ export const useFinoraDialog = () => useContext(FeedbackContext).dialog;
 export const useFinoraToast = () => useContext(FeedbackContext).toast;
 
 const DEFAULT_TOAST_MS = 3000;
+type Toast = FinoraToastOptions & { id: number };
+const ToastContext = createContext<{ toast: Toast | null; topModal?: object } | null>(null);
+const ModalRegistration = createContext<(id: object) => () => void>(() => () => {});
+
+// A native Modal is a separate window: a root overlay cannot paint above it.
+export function FinoraModal({ children, ...props }: React.ComponentProps<typeof Modal>) {
+  const register = useContext(ModalRegistration);
+  const [id] = useState(() => ({}));
+  useLayoutEffect(() => {
+    if (props.visible !== false) return register(id);
+  }, [id, props.visible, register]);
+  return (
+    <Modal {...props}>
+      <SafeAreaProvider>
+        {children}
+        <FinoraToastHost modalId={id} />
+      </SafeAreaProvider>
+    </Modal>
+  );
+}
+
+export function FinoraToastHost({ modalId, aboveTabs = false }: { modalId?: object; aboveTabs?: boolean }) {
+  const feedback = useContext(ToastContext);
+  const { bottom } = useSafeAreaInsets();
+  const { colors } = useThemeContext();
+  if (!feedback?.toast || feedback.topModal !== modalId) return null;
+  return (
+    <ToastBubble
+      key={feedback.toast.id}
+      toast={feedback.toast}
+      colors={colors}
+      bottom={bottom + (aboveTabs ? LAYOUT.tabHeight : 0)}
+    />
+  );
+}
 
 const FinoraFeedbackProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { colors } = useThemeContext();
   const [dialog, setDialog] = useState<FinoraDialogOptions | null>(null);
-  const [toast, setToast] = useState<(FinoraToastOptions & { id: number }) | null>(null);
+  const [toast, setToast] = useState<Toast | null>(null);
+  const [modalStack, setModalStack] = useState<object[]>([]);
+  const registerModal = useCallback((id: object) => {
+    setModalStack(stack => [...stack, id]);
+    return () => setModalStack(stack => stack.filter(item => item !== id));
+  }, []);
+  const toastContext = useMemo(() => ({ toast, topModal: modalStack[modalStack.length - 1] }), [modalStack, toast]);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const dismissDialog = useCallback(() => setDialog(null), []);
@@ -142,7 +187,9 @@ const FinoraFeedbackProvider: React.FC<{ children: React.ReactNode }> = ({ child
 
   return (
     <FeedbackContext.Provider value={api}>
-      {children}
+      <ModalRegistration.Provider value={registerModal}>
+        <ToastContext.Provider value={toastContext}>{children}</ToastContext.Provider>
+      </ModalRegistration.Provider>
 
       {dialog && normalized && (
         <View style={styles.dialogLayer} pointerEvents="box-none">
@@ -210,14 +257,6 @@ const FinoraFeedbackProvider: React.FC<{ children: React.ReactNode }> = ({ child
         </View>
       )}
 
-      {toast && (
-        <ToastBubble
-          key={toast.id}
-          toast={toast}
-          colors={colors}
-          onHidden={() => setToast((current) => (current?.id === toast.id ? null : current))}
-        />
-      )}
     </FeedbackContext.Provider>
   );
 };
@@ -231,8 +270,8 @@ const TOAST_TINT: Record<FinoraToastVariant, 'incomeBorder' | 'expenseBorder' | 
 const ToastBubble: React.FC<{
   toast: FinoraToastOptions;
   colors: ReturnType<typeof useThemeContext>['colors'];
-  onHidden: () => void;
-}> = ({ toast, colors, onHidden }) => {
+  bottom: number;
+}> = ({ toast, colors, bottom }) => {
   const variant: FinoraToastVariant = toast.variant ?? 'info';
   // useState keeps the Animated.Value stable across renders without reading a
   // ref during render, which the hooks lint rejects.
@@ -263,7 +302,7 @@ const ToastBubble: React.FC<{
       accessibilityRole="alert"
       accessibilityLiveRegion="polite"
       accessibilityLabel={toast.message}
-      style={[styles.toastWrap, { opacity }]}
+      style={[styles.toastWrap, { bottom, opacity }]}
     >
       <View
         style={[
@@ -275,7 +314,7 @@ const ToastBubble: React.FC<{
         ]}
       >
         <View style={[styles.toastAccent, { backgroundColor: accent }]} />
-        <View style={{ flex: 1 }}>
+        <View style={{ flex: 1, minWidth: 0 }}>
           {toast.title ? (
             <Text style={[styles.toastTitle, { color: colors.textPrimary }]}>{toast.title}</Text>
           ) : null}
@@ -358,9 +397,9 @@ const styles = StyleSheet.create({
     top: 0,
     left: 0,
     right: 0,
-    bottom: 0,
+    zIndex: 10000,
     justifyContent: 'flex-end',
-    padding: 16,
+    padding: LAYOUT.screenGutter,
   },
   toastBubble: {
     flexDirection: 'row',

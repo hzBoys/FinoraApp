@@ -2,6 +2,7 @@ import React from 'react';
 import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { useThemeContext } from '../../../context/ThemeContext';
 import { FONT } from '../../../constants/typography';
+import { accountCountLabel } from '../../../models/accountSelection';
 import { AccountType } from '../../../models/types';
 import { Ionicons } from '@expo/vector-icons';
 
@@ -58,9 +59,9 @@ export const BalanceHeroCard = React.memo(function BalanceHeroCard({
             <Text style={[styles.balanceLabel, { color: colors.textOnDarkDim }]}>
               Total Saldo Portofolio
             </Text>
-            {typeof accountCount === 'number' && accountCount > 0 && (
+            {typeof accountCount === 'number' && !isLoading && (
               <Text style={[styles.accountSubCount, { color: colors.textOnDarkDim }]}>
-                {accountCount} Akun Terintegrasi
+                {accountCountLabel(accountCount)}
               </Text>
             )}
           </View>

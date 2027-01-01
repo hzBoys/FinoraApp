@@ -1,12 +1,12 @@
 import React from 'react';
 import {
-  Modal,
   ScrollView,
   StyleSheet,
   Text,
   TouchableOpacity,
   View,
 } from 'react-native';
+import { FinoraModal } from '../feedback/FinoraFeedback';
 import { Ionicons } from '@expo/vector-icons';
 import { useThemeContext } from '../../../context/ThemeContext';
 import { LAYOUT } from '../../../constants/theme';
@@ -68,7 +68,7 @@ export const FinancialOverviewModal: React.FC<FinancialOverviewModalProps> = ({
   };
 
   return (
-    <Modal
+    <FinoraModal
       visible={visible}
       transparent
       animationType="slide"
@@ -288,7 +288,7 @@ export const FinancialOverviewModal: React.FC<FinancialOverviewModalProps> = ({
           </ScrollView>
         </View>
       </View>
-    </Modal>
+    </FinoraModal>
   );
 };
 

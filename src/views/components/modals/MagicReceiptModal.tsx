@@ -2,7 +2,6 @@ import React, { useEffect, useState } from 'react';
 import {
   Image,
   KeyboardAvoidingView,
-  Modal,
   Platform,
   ScrollView,
   StyleSheet,
@@ -26,6 +25,8 @@ import { CategoryIconBadge } from '../icons/CategoryIconBadge';
 import { getDeviceNow } from '../../../utils/date';
 import { formatRupiahInput, parseRupiahInput } from '../../../utils/currency';
 import { Ionicons } from '@expo/vector-icons';
+import { selectTransactionAccount } from '../../../models/accountSelection';
+import { FinoraModal, showFinoraToast } from '../feedback/FinoraFeedback';
 
 const EXPENSE_CATEGORIES = ['Makan', 'Transportasi', 'Belanja', 'Tagihan', 'Hiburan'];
 
@@ -45,8 +46,10 @@ type MagicReceiptModalProps = {
     tanggal: string,
     metodeBayar: string,
     accountId: number | string
-  ) => void;
-  accounts?: Account[];
+  ) => Promise<void>;
+  accounts: Account[];
+  accountsLoading: boolean;
+  onAddAccount: () => void;
   bottomSafeInset?: number;
 };
 
@@ -60,7 +63,9 @@ export const MagicReceiptModal: React.FC<MagicReceiptModalProps> = ({
   onLaunchCamera,
   onPickGallery,
   onConfirm,
-  accounts = [],
+  accounts,
+  accountsLoading,
+  onAddAccount,
   bottomSafeInset = LAYOUT.bottomSafeHeight,
 }) => {
   const { colors } = useThemeContext();
@@ -69,15 +74,9 @@ export const MagicReceiptModal: React.FC<MagicReceiptModalProps> = ({
   const [kategori, setKategori] = useState('Makan');
   const [tanggal, setTanggal] = useState(getDeviceNow().displayDate);
 
-  const accountList = accounts.length > 0 ? accounts : [
-    { account_id: 1, nama_akun: 'Bank', tipe: 'bank' as const, saldo: 0, user_id: 1, updated_at: '' },
-    { account_id: 2, nama_akun: 'E-Wallet', tipe: 'ewallet' as const, saldo: 0, user_id: 1, updated_at: '' },
-    { account_id: 3, nama_akun: 'Investasi', tipe: 'investasi' as const, saldo: 0, user_id: 1, updated_at: '' },
-  ];
-
-  const [selectedAccountId, setSelectedAccountId] = useState<number | string>(
-    accountList[0]?.account_id ?? 1
-  );
+  const [selectedAccountId, setSelectedAccountId] = useState<Account['account_id'] | null>(null);
+  const [isSaving, setIsSaving] = useState(false);
+  const selectedAccount = selectTransactionAccount(accounts, selectedAccountId);
 
   useEffect(() => {
     if (extractedData) {
@@ -85,41 +84,38 @@ export const MagicReceiptModal: React.FC<MagicReceiptModalProps> = ({
       setNominalStr(formatRupiahInput(extractedData.nominal));
       setKategori(extractedData.kategori);
       setTanggal(extractedData.tanggal);
-
-      const methodLower = (extractedData.metode_bayar || '').toLowerCase();
-      const targetType = methodLower.includes('wallet')
-        ? 'ewallet'
-        : methodLower.includes('invest')
-        ? 'investasi'
-        : 'bank';
-      const matchedAccount = accountList.find((a) => a.tipe === targetType);
-      if (matchedAccount) {
-        setSelectedAccountId(matchedAccount.account_id);
-      }
     }
+    setSelectedAccountId(null);
   }, [extractedData]);
 
-  useEffect(() => {
-    if (accountList.length > 0 && !accountList.some((a) => a.account_id === selectedAccountId)) {
-      setSelectedAccountId(accountList[0].account_id);
+  const handleSave = async () => {
+    if (isSaving) return;
+    if (!selectedAccount) {
+      showFinoraToast({ message: 'Pilih akun aktif sebelum menyimpan transaksi.', variant: 'error' });
+      return;
     }
-  }, [visible, accounts]);
-
-  const handleSave = () => {
     const num = parseRupiahInput(nominalStr);
-    const acc = accountList.find((a) => a.account_id === selectedAccountId);
-    onConfirm(
-      merchant.trim() || 'Struk Belanja',
-      num > 0 ? num : 50000,
-      kategori,
-      tanggal,
-      acc?.nama_akun ?? 'Bank',
-      selectedAccountId
-    );
+    setIsSaving(true);
+    try {
+      await onConfirm(
+        merchant.trim() || 'Struk Belanja',
+        num > 0 ? num : 50000,
+        kategori,
+        tanggal,
+        selectedAccount.nama_akun,
+        selectedAccount.account_id,
+      );
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  const handleClose = () => {
+    if (!isSaving) onClose();
   };
 
   return (
-    <Modal visible={visible} animationType="slide" transparent onRequestClose={onClose}>
+    <FinoraModal visible={visible} animationType="slide" transparent onRequestClose={handleClose}>
       <KeyboardAvoidingView
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
         style={styles.backdrop}
@@ -151,7 +147,8 @@ export const MagicReceiptModal: React.FC<MagicReceiptModalProps> = ({
               )}
             </View>
             <TouchableOpacity
-              onPress={onClose}
+              onPress={handleClose}
+              disabled={isSaving}
               hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
               style={styles.closeBtnContainer}
             >
@@ -343,8 +340,27 @@ export const MagicReceiptModal: React.FC<MagicReceiptModalProps> = ({
 
               {/* Akun Pemotong Saldo */}
               <Text style={[styles.label, { color: colors.textSecondary }]}>Potong Dari Akun Saldo *</Text>
+              {!!extractedData?.metode_bayar && (
+                <Text style={[styles.label, { color: colors.textSecondary }]}>
+                  Saran AI: {extractedData.metode_bayar}. Pilih akun yang sebenarnya digunakan.
+                </Text>
+              )}
+              {accounts.length === 0 ? (
+                <View>
+                  <Text style={[styles.label, { color: colors.textSecondary }]}>
+                    {accountsLoading ? 'Memuat akun aktif…' : 'Belum ada akun aktif bernama. Tambahkan akun di Portofolio atau pulihkan akun yang terarsip di Profil.'}
+                  </Text>
+                  {!accountsLoading && (
+                    <TouchableOpacity accessibilityRole="button" style={styles.catChip} onPress={onAddAccount} disabled={isSaving}>
+                      <Text style={[styles.catChipText, { color: colors.textPrimary }]}>Tambah akun</Text>
+                    </TouchableOpacity>
+                  )}
+                </View>
+              ) : selectedAccountId !== null && !selectedAccount ? (
+                <Text style={[styles.label, { color: colors.expenseText }]}>Akun pilihan tidak tersedia. Pilih akun aktif lain.</Text>
+              ) : null}
               <View style={styles.catGrid}>
-                {accountList.map((acc) => {
+                {accounts.map((acc) => {
                   const active = selectedAccountId === acc.account_id;
                   return (
                     <TouchableOpacity
@@ -367,6 +383,9 @@ export const MagicReceiptModal: React.FC<MagicReceiptModalProps> = ({
                         },
                       ]}
                       onPress={() => setSelectedAccountId(acc.account_id)}
+                      accessibilityRole="button"
+                      accessibilityState={{ selected: active, disabled: isSaving }}
+                      disabled={isSaving}
                       activeOpacity={0.7}
                     >
                       <CategoryIconBadge categoryOrType={acc.nama_akun} size={22} iconSize={12} borderRadius={6} />
@@ -394,7 +413,8 @@ export const MagicReceiptModal: React.FC<MagicReceiptModalProps> = ({
                       backgroundColor: colors.isDark ? '#242426' : colors.surface,
                     },
                   ]}
-                  onPress={onClose}
+                  onPress={handleClose}
+                  disabled={isSaving}
                   activeOpacity={0.7}
                 >
                   <Text style={[styles.cancelBtnText, { color: colors.textSecondary }]}>Batal</Text>
@@ -402,19 +422,20 @@ export const MagicReceiptModal: React.FC<MagicReceiptModalProps> = ({
                 <TouchableOpacity
                   style={[
                     styles.submitBtn,
-                    { backgroundColor: colors.isDark ? '#2D6A4F' : colors.primary },
+                    { backgroundColor: colors.isDark ? '#2D6A4F' : colors.primary, opacity: !selectedAccount || isSaving ? 0.5 : 1 },
                   ]}
                   onPress={handleSave}
+                  disabled={!selectedAccount || isSaving}
                   activeOpacity={0.85}
                 >
-                  <Text style={styles.submitBtnText}>Konfirmasi & Simpan</Text>
+                  <Text style={styles.submitBtnText}>{isSaving ? 'Menyimpan…' : 'Konfirmasi & Simpan'}</Text>
                 </TouchableOpacity>
               </View>
             </ScrollView>
           )}
         </View>
       </KeyboardAvoidingView>
-    </Modal>
+    </FinoraModal>
   );
 };
 

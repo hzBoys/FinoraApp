@@ -2,7 +2,6 @@ import React, { useEffect, useMemo, useState } from 'react';
 import {
   Image,
   KeyboardAvoidingView,
-  Modal,
   Platform,
   ScrollView,
   StyleSheet,
@@ -30,7 +29,7 @@ import {
 } from '../../../controllers/useAutoPortfolioScan';
 import { useAccountBrands } from '../../../controllers/useAccountBrands';
 import { AiPhaseList } from './AiPhaseList';
-import { showFinoraToast } from '../feedback/FinoraFeedback';
+import { FinoraModal, showFinoraToast } from '../feedback/FinoraFeedback';
 import { formatRupiahInput, parseRupiahInput } from '../../../utils/currency';
 import { CategoryIconBadge } from '../icons/CategoryIconBadge';
 
@@ -43,6 +42,8 @@ type AutoPortfolioModalProps = {
   extractedData: OCRBalanceResult | null;
   phase: BalancePhase;
   accounts: Account[];
+  /** Connected brand accounts; pillar seed rows excluded. */
+  accountCount: number;
   userId?: string | number;
   onClose: () => void;
   onLaunchCamera: () => void;
@@ -60,6 +61,7 @@ export const AutoPortfolioModal: React.FC<AutoPortfolioModalProps> = ({
   extractedData,
   phase,
   accounts,
+  accountCount,
   userId,
   onClose,
   onLaunchCamera,
@@ -172,7 +174,7 @@ export const AutoPortfolioModal: React.FC<AutoPortfolioModalProps> = ({
   const isOverridden = suggestion !== tipe;
 
   return (
-    <Modal visible={visible} animationType="slide" transparent onRequestClose={onClose}>
+    <FinoraModal visible={visible} animationType="slide" transparent onRequestClose={onClose}>
       <KeyboardAvoidingView
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
         style={styles.backdrop}
@@ -269,7 +271,7 @@ export const AutoPortfolioModal: React.FC<AutoPortfolioModalProps> = ({
                     { color: mode === 'manage' ? '#FFFFFF' : colors.textSecondary },
                   ]}
                 >
-                  Kelola Akun ({accounts.length})
+                  Kelola Akun ({accountCount})
                 </Text>
               </TouchableOpacity>
             </View>
@@ -743,7 +745,7 @@ export const AutoPortfolioModal: React.FC<AutoPortfolioModalProps> = ({
           )}
         </View>
       </KeyboardAvoidingView>
-    </Modal>
+    </FinoraModal>
   );
 };
 

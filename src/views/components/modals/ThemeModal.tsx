@@ -1,11 +1,11 @@
 import React from 'react';
 import {
-  Modal,
   StyleSheet,
   Text,
   TouchableOpacity,
   View,
 } from 'react-native';
+import { FinoraModal } from '../feedback/FinoraFeedback';
 import { useThemeContext } from '../../../context/ThemeContext';
 import { LAYOUT } from '../../../constants/theme';
 import { FONT } from '../../../constants/typography';
@@ -60,7 +60,7 @@ export const ThemeModal: React.FC<ThemeModalProps> = ({
   ];
 
   return (
-    <Modal visible={visible} animationType="slide" transparent onRequestClose={onClose}>
+    <FinoraModal visible={visible} animationType="slide" transparent onRequestClose={onClose}>
       <View style={styles.backdrop}>
         <View
           style={[
@@ -161,7 +161,7 @@ export const ThemeModal: React.FC<ThemeModalProps> = ({
           </View>
         </View>
       </View>
-    </Modal>
+    </FinoraModal>
   );
 };
 

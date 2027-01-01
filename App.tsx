@@ -1,6 +1,6 @@
 import { StatusBar } from 'expo-status-bar';
 import * as SplashScreen from 'expo-splash-screen';
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   NativeScrollEvent,
@@ -34,7 +34,7 @@ import { useFinancialGoals } from './src/controllers/useFinancialGoals';
 import { useFinancialInsights } from './src/controllers/useFinancialInsights';
 import { useFinancialAssistant } from './src/controllers/useFinancialAssistant';
 import { AssistantCtaAction } from './src/models/financialAssistant';
-import { accountService } from './src/services/db/accountService';
+import { brandAccountCount, selectTransactionAccount, transactionAccounts } from './src/models/accountSelection';
 import { resolveImagePayload, storageService } from './src/services/db/storageService';
 import {
   notificationService,
@@ -57,6 +57,7 @@ import { ClassifyTransactionModal } from './src/views/components/modals/Classify
 import { GoalsManagerModal } from './src/views/components/modals/GoalsManagerModal';
 import {
   FinoraFeedbackProvider,
+  FinoraToastHost,
   showFinoraDialog,
   showFinoraToast,
 } from './src/views/components/feedback/FinoraFeedback';
@@ -158,9 +159,9 @@ function MainApp() {
   // Controllers
   const {
     accounts,
-    liveAccounts,
     isHydrating: isPortfolioHydrating,
     isArchived: isAccountArchived,
+    isArchiveReady,
     renameAccount,
     archiveAccount,
     restoreAccount,
@@ -186,47 +187,34 @@ function MainApp() {
     updateTransactionRole,
   } = useTransactions(currentUser.id, accounts);
 
+  // Real accounts only: pillar-named seed rows are not connections.
+  const connectedAccountCount = useMemo(
+    () => brandAccountCount(accounts, isAccountArchived),
+    [accounts, isAccountArchived]
+  );
+  const selectableAccounts = useMemo(
+    () => isArchiveReady ? transactionAccounts(accounts, currentUser.id, isAccountArchived) : [],
+    [accounts, currentUser.id, isAccountArchived, isArchiveReady]
+  );
   const handleTransactionAdded = useCallback(async (newTx: Tx) => {
-    const targetAccountId = newTx.account_id ?? (accounts.length > 0 ? accounts[0].account_id : 1);
-    const txWithAccount: Tx = { ...newTx, account_id: targetAccountId };
+    const target = selectTransactionAccount(selectableAccounts, newTx.account_id);
+    if (!target) {
+      showFinoraToast({ message: 'Pilih akun aktif sebelum menyimpan transaksi.', variant: 'error' });
+      return null;
+    }
     const isRemoteUser = typeof currentUser.id === 'string' && currentUser.id.includes('-');
-
-    // A remote user's balance is authoritative from the server: the RPC returns
-    // new_balance, and optimistically subtracting locally first would show a
-    // figure the database never agreed to. Local/demo keeps the local estimate.
+    const res = await addTransaction(newTx);
+    if (isRemoteUser && !res.transactionId) {
+      showFinoraToast({ message: 'Penyimpanan belum terkonfirmasi. Periksa riwayat transaksi dan akun sebelum mencoba lagi.', variant: 'error' });
+      return null;
+    }
     if (!isRemoteUser) {
-      deductAccountBalance(targetAccountId, txWithAccount.amount, txWithAccount.income, false);
+      deductAccountBalance(target.account_id, newTx.amount, newTx.income, true);
+    } else if (res.accountId === target.account_id && res.newBalance !== null) {
+      syncAccountBalanceLocal(target.account_id, res.newBalance);
     }
-    const res = await addTransaction(txWithAccount);
-
-    if (isRemoteUser) {
-      if (res.unattributedAccount) {
-        // The account has no server row, so nothing moved. Say so instead of
-        // showing a balance change that did not happen.
-        showFinoraToast({
-          title: 'Saldo Tidak Berubah',
-          message:
-            'Akun ini belum tersinkron ke server, jadi transaksi tersimpan tanpa memotong saldo akun. Pilih akun lain atau muat ulang aplikasi.',
-          variant: 'error',
-        });
-      } else if (res.usedAtomicRpc && res.newBalance !== null && res.accountId) {
-        syncAccountBalanceLocal(res.accountId, res.newBalance);
-      } else if (
-        !res.usedAtomicRpc &&
-        typeof targetAccountId === 'string' &&
-        targetAccountId.includes('-')
-      ) {
-        const targetAcc = accounts.find((a) => a.account_id === targetAccountId);
-        if (targetAcc) {
-          const delta = txWithAccount.income ? txWithAccount.amount : -txWithAccount.amount;
-          const fallbackBalance = Math.max(0, targetAcc.saldo + delta);
-          await accountService.updateAccountBalance(targetAccountId, fallbackBalance);
-        }
-      }
-    }
-
-    return res.transactionId;
-  }, [accounts, addTransaction, currentUser.id, deductAccountBalance, syncAccountBalanceLocal]);
+    return { transactionId: res.transactionId };
+  }, [selectableAccounts, addTransaction, currentUser.id, deductAccountBalance, syncAccountBalanceLocal]);
 
   const handleTransactionDeleted = useCallback(async (tx: Tx) => {
     const isRemoteUser = typeof currentUser.id === 'string' && currentUser.id.includes('-');
@@ -464,6 +452,7 @@ function MainApp() {
           onClose={() => setIsForgotPasswordOpen(false)}
           bottomSafeInset={insets.bottom}
         />
+        <FinoraToastHost />
       </View>
     );
   }
@@ -495,7 +484,7 @@ function MainApp() {
             totalBalance={totalBalance}
             isBalanceLoading={isPortfolioHydrating}
             pillars={pillars}
-            accountCount={accounts.length}
+            accountCount={connectedAccountCount}
             totalIn={totalIn}
             totalOut={totalConsumptionOut}
             totalBudget={budget.total_anggaran}
@@ -601,14 +590,16 @@ function MainApp() {
         visible={isAddModalOpen}
         onClose={() => setIsAddModalOpen(false)}
         onSave={handleTransactionAdded}
-        accounts={liveAccounts}
+        accounts={selectableAccounts}
+        onAddAccount={() => { setIsAddModalOpen(false); openAddAccount(); }}
+        accountsLoading={isPortfolioHydrating || !isArchiveReady}
         goals={financialGoals.goals}
         bottomSafeInset={insets.bottom}
       />
 
       {/* 2. Modal Pindai Struk (Kamera & Galeri Murni) */}
       <MagicReceiptModal
-        visible={magicReceipt.isOpen}
+        visible={magicReceipt.isOpen && !autoPortfolio.isOpen}
         step={magicReceipt.step}
         imageUri={magicReceipt.receiptImageUri}
         extractedData={magicReceipt.extractedData}
@@ -617,7 +608,9 @@ function MainApp() {
         onLaunchCamera={magicReceipt.handleLaunchCamera}
         onPickGallery={magicReceipt.handlePickGallery}
         onConfirm={magicReceipt.confirmAndSaveTransaction}
-        accounts={liveAccounts}
+        accounts={selectableAccounts}
+        onAddAccount={openAddAccount}
+        accountsLoading={isPortfolioHydrating || !isArchiveReady}
         bottomSafeInset={insets.bottom}
       />
 
@@ -631,6 +624,7 @@ function MainApp() {
         extractedData={autoPortfolio.extractedBalance}
         phase={autoPortfolio.ocrPhase}
         accounts={accounts}
+        accountCount={connectedAccountCount}
         userId={currentUser.id}
         onClose={autoPortfolio.reset}
         onLaunchCamera={autoPortfolio.handleLaunchCamera}
@@ -747,6 +741,7 @@ function MainApp() {
         onSelectTab={handleSelectTab}
         bottomSafeInset={insets.bottom}
       />
+      <FinoraToastHost aboveTabs />
     </View>
   );
 }

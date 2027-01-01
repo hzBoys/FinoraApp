@@ -22,6 +22,7 @@ const archiveKey = (userId?: string | number) => `archived-accounts:${userId ?? 
  */
 export function useArchivedAccounts(userId?: string | number) {
   const [archivedNames, setArchivedNames] = useState<string[]>([]);
+  const [loadedKey, setLoadedKey] = useState<string>();
 
   useEffect(() => {
     let isMounted = true;
@@ -29,6 +30,7 @@ export function useArchivedAccounts(userId?: string | number) {
     readCache<string[]>(archiveKey(userId)).then((cached) => {
       if (!isMounted) return;
       setArchivedNames(Array.isArray(cached) ? cached.filter((n) => typeof n === 'string') : []);
+      setLoadedKey(archiveKey(userId));
     });
 
     return () => {
@@ -64,5 +66,5 @@ export function useArchivedAccounts(userId?: string | number) {
     [userId]
   );
 
-  return { archivedNames, isArchived, archive, restore };
+  return { isReady: loadedKey === archiveKey(userId), isArchived, archive, restore };
 }

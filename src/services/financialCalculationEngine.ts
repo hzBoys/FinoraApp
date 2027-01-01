@@ -771,6 +771,44 @@ export function calcGoalProgress(goal: FinancialGoal, transactions: Tx[]): numbe
  * Deterministic Goal Projection.
  * Derives remaining target, progress percentage, projected months, projected date, and deadline status.
  */
+/** Calendar date as YYYY-MM-DD in *local* time, without the UTC shift of toISOString. */
+export function toLocalIsoDate(date: Date): string {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
+
+/**
+ * Add whole months on local calendar dates. Day-of-month clamps to the target
+ * month's last day, so 31 Jan + 1 month = 28/29 Feb instead of overflowing into
+ * March. No UTC conversion: the stored value is a date, not an instant.
+ */
+export function addMonthsClamped(date: Date, months: number): Date {
+  const year = date.getFullYear();
+  const month = date.getMonth() + months;
+  const lastDay = new Date(year, month + 1, 0).getDate();
+  return new Date(year, month, Math.min(date.getDate(), lastDay));
+}
+
+/**
+ * Monthly setoran needed to finish within the remaining months. A deadline
+ * already reached (or today) demands the whole remaining amount now, so the
+ * card never divides by zero.
+ */
+export function requiredMonthly(remaining: number, monthsLeft: number): number {
+  return monthsLeft > 0 ? Math.ceil(remaining / monthsLeft) : Math.max(0, remaining);
+}
+
+/** Whole months between two local calendar dates, rounded up (any partial month counts). */
+function monthsBetweenCeil(from: Date, to: Date): number {
+  const months =
+    (to.getFullYear() - from.getFullYear()) * 12 +
+    (to.getMonth() - from.getMonth()) +
+    (to.getDate() > from.getDate() ? 1 : 0);
+  return Math.max(0, months);
+}
+
 export function calcGoalProjection(
   goal: FinancialGoal,
   progress: number,
@@ -780,6 +818,8 @@ export function calcGoalProjection(
   progressPercentage: number;
   projectedMonths: number | null;
   projectedCompletionDate: string | null;
+  /** Months left until target_date; null when the goal has no deadline. */
+  monthsUntilDeadline: number | null;
   deadlineStatus: DeadlineStatus;
   isTargetMet: boolean;
 } {
@@ -790,12 +830,24 @@ export function calcGoalProjection(
       ? Math.min(100, Math.round((progress / goal.target_amount) * 1000) / 10)
       : 100;
 
+  // Deadline is calendar-only: all comparisons happen in local time.
+  const monthsUntilDeadline = goal.target_date
+    ? monthsBetweenCeil(
+        new Date(referenceDate.getFullYear(), referenceDate.getMonth(), referenceDate.getDate()),
+        (() => {
+          const [y, m, d] = goal.target_date!.split('-').map(Number);
+          return new Date(y, m - 1, d);
+        })()
+      )
+    : null;
+
   if (remainingTarget === 0 || isTargetMet) {
     return {
       remainingTarget: 0,
       progressPercentage: 100,
       projectedMonths: 0,
-      projectedCompletionDate: referenceDate.toISOString().slice(0, 10),
+      projectedCompletionDate: toLocalIsoDate(referenceDate),
+      monthsUntilDeadline,
       deadlineStatus: goal.target_date ? 'ON_TRACK' : 'NO_DEADLINE',
       isTargetMet: true,
     };
@@ -807,6 +859,8 @@ export function calcGoalProjection(
       progressPercentage,
       projectedMonths: null,
       projectedCompletionDate: null,
+      monthsUntilDeadline,
+      // Without a deadline nothing can be "late"; with one, an unreachable pace is.
       deadlineStatus: goal.target_date ? 'DELAYED' : 'NO_DEADLINE',
       isTargetMet: false,
     };
@@ -814,20 +868,22 @@ export function calcGoalProjection(
 
   const projectedMonths = Math.ceil(remainingTarget / goal.monthly_allocation);
 
-  const projDate = new Date(referenceDate);
-  projDate.setMonth(projDate.getMonth() + projectedMonths);
-  const projectedCompletionDate = projDate.toISOString().slice(0, 10);
-
   let deadlineStatus: DeadlineStatus = 'NO_DEADLINE';
   if (goal.target_date) {
-    deadlineStatus = projectedCompletionDate <= goal.target_date ? 'ON_TRACK' : 'DELAYED';
+    // "Late" only when the pace needs more months than are left before the
+    // deadline; the deadline itself does not change the pace estimate.
+    deadlineStatus =
+      monthsUntilDeadline !== null && projectedMonths <= monthsUntilDeadline
+        ? 'ON_TRACK'
+        : 'DELAYED';
   }
 
   return {
     remainingTarget,
     progressPercentage,
     projectedMonths,
-    projectedCompletionDate,
+    projectedCompletionDate: toLocalIsoDate(addMonthsClamped(referenceDate, projectedMonths)),
+    monthsUntilDeadline,
     deadlineStatus,
     isTargetMet: false,
   };

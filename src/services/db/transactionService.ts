@@ -123,10 +123,11 @@ export const transactionService = {
     knownAccounts: readonly { account_id: number | string }[] = []
   ): Promise<AtomicCreateTxResult> {
     const parsedDate = parseIsoOrDisplayDate(tx.date);
-    // Numeric demo ids used to be dropped here, which made the RPC reject the
-    // call and store account_id: null — the balance never moved.
+    // Do not turn an invalid selected account into an account-less transaction.
     const resolved = resolveTransactionAccount(tx.account_id, knownAccounts);
     const validAccountUuid = resolved.uuid;
+    const failed: AtomicCreateTxResult = { transactionId: null, accountId: null, newBalance: null, usedAtomicRpc: false };
+    if (tx.account_id != null && !validAccountUuid) return failed;
 
     try {
       const { data, error } = await supabase.rpc('create_transaction_atomic', {
@@ -163,7 +164,8 @@ export const transactionService = {
       console.warn('transactionService.createTransactionAtomic RPC exception:', err);
     }
 
-    // Graceful fallback if RPC is unavailable
+    // A selected account requires an atomic write. Never retry non-atomically after an ambiguous failure.
+    if (validAccountUuid) return failed;
     const fallbackId = await this.createTransaction(userId, tx);
     return {
       transactionId: fallbackId,

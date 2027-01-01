@@ -161,6 +161,7 @@ export function useFinancialGoals(
         progress_percentage: projection.progressPercentage,
         projected_months: projection.projectedMonths,
         projected_completion_date: projection.projectedCompletionDate,
+        months_until_deadline: projection.monthsUntilDeadline,
         deadline_status: projection.deadlineStatus,
         attributed_transaction_count,
         is_target_met: projection.isTargetMet,

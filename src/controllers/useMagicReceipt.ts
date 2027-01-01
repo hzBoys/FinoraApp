@@ -27,7 +27,7 @@ export const RECEIPT_PHASES: { key: ReceiptPhase; label: string }[] = [
 ];
 
 export function useMagicReceipt(
-  onTransactionSaved: (tx: Tx) => Promise<string | null | void> | void,
+  onTransactionSaved: (tx: Tx) => Promise<{ transactionId: string | null } | null>,
   userId?: string | number
 ) {
   const [isOpen, setIsOpen] = useState(false);
@@ -259,7 +259,7 @@ export function useMagicReceipt(
     kategori: string,
     tanggal: string,
     metodeBayar: string,
-    accountId: number | string = 1
+    accountId: number | string
   ) => {
     const scanIdToLink = lastScanIdRef.current;
 
@@ -278,8 +278,10 @@ export function useMagicReceipt(
         : undefined,
     };
 
+    const saved = await onTransactionSaved(newTx);
+    if (!saved) return;
     reset();
-    const savedTxId = await onTransactionSaved(newTx);
+    const savedTxId = saved.transactionId;
 
     if (scanIdToLink && typeof savedTxId === 'string' && savedTxId.includes('-')) {
       void scanService.linkScanToTransaction(scanIdToLink, savedTxId);

@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { INITIAL_ACCOUNTS } from '../models/mockData';
 import { Account, AccountType } from '../models/types';
 import {
   calculatePillars,
@@ -9,12 +8,13 @@ import {
 import { accountService } from '../services/db/accountService';
 import { readCache, writeCache } from '../services/db/cache';
 import { activeAccounts } from '../models/accountArchive';
+import { renderableAccounts } from '../models/accountSelection';
 import { useArchivedAccounts } from './useArchivedAccounts';
 
 const norm = (value: string) => value.trim().toLowerCase();
 
 export function usePortfolio(userId?: string | number) {
-  const [accounts, setAccounts] = useState<Account[]>(INITIAL_ACCOUNTS);
+  const [accounts, setAccounts] = useState<Account[]>([]);
   // True until either the cache or the network has produced real rows. The hero
   // card renders a skeleton instead of a confident "Rp0" while this is true.
   const [isHydrating, setIsHydrating] = useState(true);
@@ -22,7 +22,7 @@ export function usePortfolio(userId?: string | number) {
 
   // Sync from Supabase if userId is provided, and reset cleanly on logout/switch
   useEffect(() => {
-    setAccounts(INITIAL_ACCOUNTS);
+    setAccounts([]);
 
     if (!userId || typeof userId !== 'string' || !userId.includes('-')) {
       setIsHydrating(false);
@@ -38,14 +38,14 @@ export function usePortfolio(userId?: string | number) {
       const remotePromise = accountService.fetchAccounts(userId as string);
 
       const cached = await cachePromise;
-      if (isMounted && cached && cached.length > 0) {
+      if (isMounted && cached !== null) {
         setAccounts(cached);
         setIsHydrating(false);
       }
 
       const remote = await remotePromise;
       if (!isMounted) return;
-      if (remote !== null && remote.length > 0) {
+      if (remote !== null) {
         setAccounts(remote);
         void writeCache(`accounts:${userId}`, remote);
       }
@@ -65,6 +65,11 @@ export function usePortfolio(userId?: string | number) {
     [accounts, archiveStore.isArchived]
   );
 
+  // Archived *brand* accounts only; pillar seed rows are not accounts.
+  const archivedCount = useMemo(
+    () => renderableAccounts(accounts, archiveStore.isArchived).archived.length,
+    [accounts, archiveStore.isArchived]
+  );
   const totalBalance = useMemo(() => calculateTotalPortfolio(liveAccounts), [liveAccounts]);
   const pillars = useMemo(() => calculatePillars(liveAccounts), [liveAccounts]);
 
@@ -208,7 +213,8 @@ export function usePortfolio(userId?: string | number) {
     liveAccounts,
     isHydrating,
     isArchived: archiveStore.isArchived,
-    archivedCount: accounts.length - liveAccounts.length,
+    isArchiveReady: archiveStore.isReady,
+    archivedCount,
     renameAccount,
     archiveAccount,
     restoreAccount,

@@ -1,13 +1,5 @@
-import { Account, Budget, Category, Tx } from './types';
+import { Budget, Category, Tx } from './types';
 import { getCurrentPeriodLabel } from '../utils/date';
-
-const todayIso = new Date().toISOString().split('T')[0];
-
-export const INITIAL_ACCOUNTS: Account[] = [
-  { account_id: 1, user_id: 1, nama_akun: 'Bank', tipe: 'bank', saldo: 0, updated_at: todayIso },
-  { account_id: 2, user_id: 1, nama_akun: 'E-Wallet', tipe: 'ewallet', saldo: 0, updated_at: todayIso },
-  { account_id: 3, user_id: 1, nama_akun: 'Investasi', tipe: 'investasi', saldo: 0, updated_at: todayIso },
-];
 
 export const CATEGORIES: Category[] = [
   { category_id: 1, nama_kategori: 'Makan', tipe: 'kebutuhan' },

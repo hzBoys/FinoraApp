@@ -28,7 +28,7 @@ const goal = (overrides: Partial<GoalWithProjection> = {}): GoalWithProjection =
   target_amount: 10_000_000, initial_progress: 0, target_date: '2027-02-01',
   monthly_allocation: 1_000_000, status: 'in_progress', current_progress: 1_000_000,
   remaining_target: 9_000_000, progress_percentage: 10, projected_months: 9,
-  projected_completion_date: '2027-08-01', deadline_status: 'ON_TRACK',
+  projected_completion_date: '2027-08-01', months_until_deadline: 1, deadline_status: 'ON_TRACK',
   attributed_transaction_count: 0, is_target_met: false, ...overrides,
 });
 
