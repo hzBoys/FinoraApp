@@ -176,21 +176,22 @@ export const FinoraAssistantCard: React.FC<FinoraAssistantCardProps> = ({
         {presentation.headline}
       </Text>
 
-      {/* Narrative Body */}
-      {isLoading ? (
+      {/* Narrative Body — the deterministic sentence is always available, so
+          show it immediately and only hint that AI wording is still landing.
+          A spinner that hides readable text is invented waiting, not progress. */}
+      <Text style={[styles.explanation, { color: colors.textSecondary }]}>
+        {explanation}
+      </Text>
+      {isLoading && (
         <View style={styles.loadingContainer}>
           <ActivityIndicator
             size="small"
             color={colors.isDark ? colors.secondary : colors.primary}
           />
           <Text style={[styles.loadingText, { color: colors.textMuted }]}>
-            Menyiapkan analisis...
+            Menyusun saran yang lebih personal...
           </Text>
         </View>
-      ) : (
-        <Text style={[styles.explanation, { color: colors.textSecondary }]}>
-          {explanation}
-        </Text>
       )}
 
       {/* Key Metric Highlight */}

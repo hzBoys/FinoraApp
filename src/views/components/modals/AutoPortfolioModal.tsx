@@ -18,7 +18,13 @@ import { LAYOUT } from '../../../constants/theme';
 import { FONT } from '../../../constants/typography';
 import { Account, AccountType } from '../../../models/types';
 import { OCRBalanceResult } from '../../../services/ocrService';
-import { AutoPortfolioMode, AutoPortfolioStep } from '../../../controllers/useAutoPortfolioScan';
+import {
+  AutoPortfolioMode,
+  AutoPortfolioStep,
+  BALANCE_PHASES,
+  BalancePhase,
+} from '../../../controllers/useAutoPortfolioScan';
+import { AiPhaseList } from './AiPhaseList';
 import { formatRupiahInput, parseRupiahInput } from '../../../utils/currency';
 import { CategoryIconBadge } from '../icons/CategoryIconBadge';
 
@@ -57,7 +63,7 @@ type AutoPortfolioModalProps = {
   step: AutoPortfolioStep;
   imageUri: string | null;
   extractedData: OCRBalanceResult | null;
-  progress: number;
+  phase: BalancePhase;
   accounts: Account[];
   onClose: () => void;
   onLaunchCamera: () => void;
@@ -73,7 +79,7 @@ export const AutoPortfolioModal: React.FC<AutoPortfolioModalProps> = ({
   step,
   imageUri,
   extractedData,
-  progress,
+  phase,
   accounts,
   onClose,
   onLaunchCamera,
@@ -318,12 +324,8 @@ export const AutoPortfolioModal: React.FC<AutoPortfolioModalProps> = ({
                 Mengenali penyedia akun (Bank / E-Wallet / Investasi) dan membaca nominal saldo utama
               </Text>
 
-              <View style={[styles.progressBarBg, { backgroundColor: colors.isDark ? '#2C2C2E' : colors.border }]}>
-                <View style={[styles.progressBarFill, { width: `${progress}%`, backgroundColor: colors.secondary }]} />
-              </View>
-              <Text style={[styles.progressText, { color: colors.secondary }]}>
-                {progress}% — Orkestrasi AI Auto-Portfolio
-              </Text>
+              {/* Honest phases: one flips per resolved await, no fake timer */}
+              <AiPhaseList steps={BALANCE_PHASES} current={phase} />
             </View>
           )}
 
@@ -723,22 +725,6 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     marginBottom: 20,
     paddingHorizontal: 20,
-  },
-  progressBarBg: {
-    width: '100%',
-    height: 8,
-    borderRadius: 4,
-    overflow: 'hidden',
-    marginBottom: 8,
-  },
-  progressBarFill: {
-    height: 8,
-    borderRadius: 4,
-  },
-  progressText: {
-    fontFamily: FONT.medium,
-    fontSize: 11,
-    fontWeight: '500',
   },
   receiptPreviewCard: {
     flexDirection: 'row',

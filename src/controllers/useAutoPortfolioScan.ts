@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useState } from 'react';
 import { Alert } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
 import { Account, AccountType } from '../models/types';
@@ -13,6 +13,15 @@ import { scanService } from '../services/db/scanService';
 
 export type AutoPortfolioStep = 'idle' | 'processing' | 'review';
 export type AutoPortfolioMode = 'scan' | 'manage';
+
+/** Real pipeline phases — the UI renders these instead of a fake count-up timer. */
+export type BalancePhase = 'reading' | 'analyzing' | 'saving';
+
+export const BALANCE_PHASES: { key: BalancePhase; label: string }[] = [
+  { key: 'reading', label: 'Membaca file screenshot' },
+  { key: 'analyzing', label: 'AI membaca nama akun dan saldo' },
+  { key: 'saving', label: 'Menyimpan hasil pemindaian' },
+];
 
 const MOCK_BALANCE_SAMPLES: OCRBalanceResult[] = [
   { nama_akun: 'BCA', tipe: 'bank', saldo: 4250000, ringkasan_ocr: 'myBCA Info Saldo Rp 4.250.000' },
@@ -29,24 +38,15 @@ export function useAutoPortfolioScan(
   const [step, setStep] = useState<AutoPortfolioStep>('idle');
   const [balanceImageUri, setBalanceImageUri] = useState<string | null>(null);
   const [extractedBalance, setExtractedBalance] = useState<OCRBalanceResult | null>(null);
-  const [ocrProgress, setOcrProgress] = useState(0);
-  const progressTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
-
-  const clearProgressTimer = () => {
-    if (progressTimerRef.current) {
-      clearInterval(progressTimerRef.current);
-      progressTimerRef.current = null;
-    }
-  };
+  const [ocrPhase, setOcrPhase] = useState<BalancePhase>('reading');
 
   const reset = () => {
-    clearProgressTimer();
     setIsOpen(false);
     setMode('scan');
     setStep('idle');
     setBalanceImageUri(null);
     setExtractedBalance(null);
-    setOcrProgress(0);
+    setOcrPhase('reading');
   };
 
   const openModal = (initialMode: AutoPortfolioMode = 'scan') => {
@@ -75,12 +75,7 @@ export function useAutoPortfolioScan(
 
     setBalanceImageUri(imageUri);
     setStep('processing');
-    setOcrProgress(20);
-
-    clearProgressTimer();
-    progressTimerRef.current = setInterval(() => {
-      setOcrProgress((prev) => (prev < 90 ? prev + 9 : prev));
-    }, 260);
+    setOcrPhase('reading');
 
     try {
       const imagePayload = await resolveImagePayload(imageUri, providedBase64, mimeCandidate);
@@ -93,17 +88,14 @@ export function useAutoPortfolioScan(
         imagePayload.mimeType
       );
       if (!sizeValidation.valid) {
-        clearProgressTimer();
         setStep('idle');
-        setOcrProgress(0);
+        setOcrPhase('reading');
         Alert.alert('File Tidak Valid', sizeValidation.error);
         return;
       }
 
       if (!isSupabaseConfigured) {
         if (!isRemoteUser) {
-          clearProgressTimer();
-          setOcrProgress(100);
           const sample = MOCK_BALANCE_SAMPLES[Math.floor(Math.random() * MOCK_BALANCE_SAMPLES.length)];
           setExtractedBalance(sample);
           setStep('review');
@@ -112,6 +104,7 @@ export function useAutoPortfolioScan(
         throw new Error('Layanan OCR server belum terkonfigurasi.');
       }
 
+      setOcrPhase('analyzing');
       const [ocrOutcome, uploadOutcome] = await Promise.allSettled([
         processPortfolioWithOCR(imagePayload.base64, imagePayload.mimeType),
         isRemoteUser
@@ -128,8 +121,11 @@ export function useAutoPortfolioScan(
 
       if (ocrOutcome.status === 'rejected') {
         const errMsg = ocrOutcome.reason?.message || 'Gagal mengekstrak saldo dengan AI.';
+        setStep('idle');
+        setOcrPhase('reading');
+        // Scan log is best-effort telemetry; it must not replace the real error.
         if (isRemoteUser) {
-          await scanService.createScanLog({
+          void scanService.createScanLog({
             userId: userId as string,
             jenisScan: 'saldo',
             fileUrl: uploadedFileUrl,
@@ -137,7 +133,8 @@ export function useAutoPortfolioScan(
             status: 'failed',
           });
         }
-        throw new Error(errMsg);
+        Alert.alert('Pemindaian Saldo Gagal', errMsg);
+        return;
       }
 
       const aiResult = ocrOutcome.value;
@@ -150,6 +147,7 @@ export function useAutoPortfolioScan(
 
       let scanId: string | null = null;
       if (isRemoteUser) {
+        setOcrPhase('saving');
         scanId = await scanService.createScanLog({
           userId: userId as string,
           jenisScan: 'saldo',
@@ -164,8 +162,6 @@ export function useAutoPortfolioScan(
         });
       }
 
-      clearProgressTimer();
-      setOcrProgress(100);
       setExtractedBalance({
         nama_akun: aiResult.nama_akun,
         tipe: aiResult.tipe,
@@ -177,9 +173,8 @@ export function useAutoPortfolioScan(
       });
       setStep('review');
     } catch (err: any) {
-      clearProgressTimer();
       setStep('idle');
-      setOcrProgress(0);
+      setOcrPhase('reading');
       Alert.alert(
         'Pemindaian Saldo Gagal',
         err?.message || 'Pastikan screenshot menampilkan nama aplikasi dan nominal saldo dengan jelas.'
@@ -273,7 +268,7 @@ export function useAutoPortfolioScan(
     setStep,
     balanceImageUri,
     extractedBalance,
-    ocrProgress,
+    ocrPhase,
     reset,
     handlePickGallery,
     handleLaunchCamera,

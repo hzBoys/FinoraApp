@@ -2,7 +2,19 @@ import { AccountType } from '../models/types';
 import { formatToDisplay, getDeviceNow } from '../utils/date';
 import { cleanBase64String, normalizeImageMimeType } from './db/storageService';
 import { autoCategorizeMerchant, OCRReceiptResult } from '../controllers/services/magicReceiptService';
+import { invokeEdgeFunction } from './edgeFunction';
 import { isSupabaseConfigured, supabase } from './supabase';
+
+const OCR_FUNCTION = 'ai-extract-document';
+/** Gemini extraction usually lands in 2-4s; 25s is the hard ceiling per attempt. */
+const OCR_TIMEOUT_MS = 25000;
+
+function callOcrFunction(body: Record<string, unknown>): Promise<any> {
+  return invokeEdgeFunction(
+    () => supabase.functions.invoke(OCR_FUNCTION, { body }),
+    { timeoutMs: OCR_TIMEOUT_MS }
+  );
+}
 
 export type OCRBalanceResult = {
   nama_akun: string;
@@ -50,17 +62,11 @@ export async function processReceiptWithOCR(
   const normalizedMime = normalizeImageMimeType(mimeType);
   const today = getDeviceNow();
 
-  const { data, error } = await supabase.functions.invoke('ai-extract-document', {
-    body: {
-      image_base64: cleanBase64,
-      mime_type: normalizedMime,
-      jenis_scan: 'struk',
-    },
+  const data = await callOcrFunction({
+    image_base64: cleanBase64,
+    mime_type: normalizedMime,
+    jenis_scan: 'struk',
   });
-
-  if (error || !data) {
-    throw new Error(error?.message || 'Gagal mengekstrak dokumen struk dari server AI.');
-  }
 
   const parsed = data.result || {};
   if (parsed.is_valid_receipt === false && (!parsed.nominal || Number(parsed.nominal) <= 0)) {
@@ -105,17 +111,11 @@ export async function processPortfolioWithOCR(
   const cleanBase64 = cleanBase64String(base64Image);
   const normalizedMime = normalizeImageMimeType(mimeType);
 
-  const { data, error } = await supabase.functions.invoke('ai-extract-document', {
-    body: {
-      image_base64: cleanBase64,
-      mime_type: normalizedMime,
-      jenis_scan: 'saldo',
-    },
+  const data = await callOcrFunction({
+    image_base64: cleanBase64,
+    mime_type: normalizedMime,
+    jenis_scan: 'saldo',
   });
-
-  if (error || !data) {
-    throw new Error(error?.message || 'Gagal mengekstrak saldo portofolio dari server AI.');
-  }
 
   const parsed = data.result || {};
   if (parsed.is_valid_balance === false && (!parsed.saldo || Number(parsed.saldo) < 0)) {

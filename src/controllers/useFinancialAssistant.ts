@@ -112,7 +112,7 @@ export function useFinancialAssistant(
           explanation: res.explanation,
           echoedEvidenceIds: res.echoedEvidenceIds,
           isFallback: res.isFallback,
-          error: null,
+          error: res.error ?? null,
         });
       })
       .catch((err) => {

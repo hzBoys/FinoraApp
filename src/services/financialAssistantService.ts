@@ -8,16 +8,20 @@ import {
   shouldBypassAi,
   validateAssistantResponse,
 } from './financialAssistantFallback';
+import { invokeEdgeFunction } from './edgeFunction';
 import { isSupabaseConfigured, supabase } from './supabase';
 
 export { validateAssistantResponse };
 
+/** The card already shows the deterministic text; 8s is the ceiling before we give up on AI wording. */
 const TIMEOUT_MS = 8000;
 
 export type AssistantExplanationResult = {
   explanation: string;
   echoedEvidenceIds: string[];
   isFallback: boolean;
+  /** Set when the edge call failed — the deterministic text is shown meanwhile. */
+  error?: string | null;
 };
 
 export async function fetchAssistantExplanation(
@@ -28,19 +32,12 @@ export async function fetchAssistantExplanation(
   const fallbackText = getDeterministicFallback(context);
 
   // Invariant 7: Data readiness blockers bypass AI immediately.
-  if (shouldBypassAi(context.insightType)) {
+  if (shouldBypassAi(context.insightType) || !isSupabaseConfigured) {
     return {
       explanation: fallbackText,
       echoedEvidenceIds: allowedIds,
       isFallback: true,
-    };
-  }
-
-  if (!isSupabaseConfigured) {
-    return {
-      explanation: fallbackText,
-      echoedEvidenceIds: allowedIds,
-      isFallback: true,
+      error: null,
     };
   }
 
@@ -50,58 +47,34 @@ export async function fetchAssistantExplanation(
     context,
   };
 
+  let error: string | null = null;
   try {
-    const invokePromise = supabase.functions.invoke('ai-smart-advisor', {
-      body: request,
-    });
-
-    const timeoutPromise = new Promise<never>((_, reject) => {
-      const timer: any = setTimeout(() => {
-        reject(new Error(`Assistant request timed out after ${TIMEOUT_MS}ms`));
-      }, TIMEOUT_MS);
-      if (timer && typeof timer.unref === 'function') {
-        timer.unref();
-      }
-    });
-
-    const response = (await Promise.race([
-      invokePromise,
-      timeoutPromise,
-    ])) as { data: any; error: any };
-
-    if (response.error || !response.data) {
-      return {
-        explanation: fallbackText,
-        echoedEvidenceIds: allowedIds,
-        isFallback: true,
-      };
-    }
-
-    const validated = validateAssistantResponse(
-      response.data,
-      allowedIds,
-      context.insightId
+    const data = await invokeEdgeFunction(
+      () => supabase.functions.invoke('ai-smart-advisor', { body: request }),
+      { timeoutMs: TIMEOUT_MS, retryOnTimeout: false }
     );
-    if (!validated.isValid) {
+
+    const validated = validateAssistantResponse(data, allowedIds, context.insightId);
+    if (validated.isValid) {
       return {
-        explanation: fallbackText,
-        echoedEvidenceIds: allowedIds,
-        isFallback: true,
+        explanation: validated.explanation,
+        echoedEvidenceIds: validated.echoedEvidenceIds,
+        isFallback: false,
+        error: null,
       };
     }
-
-    return {
-      explanation: validated.explanation,
-      echoedEvidenceIds: validated.echoedEvidenceIds,
-      isFallback: false,
-    };
-  } catch {
-    return {
-      explanation: fallbackText,
-      echoedEvidenceIds: allowedIds,
-      isFallback: true,
-    };
+    error = 'Balasan AI tidak lolos validasi.';
+  } catch (err: any) {
+    error = err?.message || 'Gagal memuat saran AI.';
   }
+
+  // Advisor degrades to the deterministic sentence — never a blank card, never a raw error.
+  return {
+    explanation: fallbackText,
+    echoedEvidenceIds: allowedIds,
+    isFallback: true,
+    error,
+  };
 }
 
 export async function generateAssistantExplanation(

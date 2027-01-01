@@ -14,6 +14,18 @@ import { scanService } from '../services/db/scanService';
 
 export type MagicReceiptStep = 'idle' | 'processing' | 'review';
 
+/**
+ * Real pipeline phases, in order. The UI renders these instead of a fake
+ * count-up timer: each phase flips only when the matching await resolves.
+ */
+export type ReceiptPhase = 'reading' | 'analyzing' | 'saving';
+
+export const RECEIPT_PHASES: { key: ReceiptPhase; label: string }[] = [
+  { key: 'reading', label: 'Membaca file gambar' },
+  { key: 'analyzing', label: 'AI membaca struk (tanggal, nominal, merchant)' },
+  { key: 'saving', label: 'Menyimpan hasil pemindaian' },
+];
+
 export function useMagicReceipt(
   onTransactionSaved: (tx: Tx) => Promise<string | null | void> | void,
   userId?: string | number
@@ -22,24 +34,15 @@ export function useMagicReceipt(
   const [step, setStep] = useState<MagicReceiptStep>('idle');
   const [receiptImageUri, setReceiptImageUri] = useState<string | null>(null);
   const [extractedData, setExtractedData] = useState<OCRReceiptResult | null>(null);
-  const [ocrProgress, setOcrProgress] = useState(0);
+  const [ocrPhase, setOcrPhase] = useState<ReceiptPhase>('reading');
   const lastScanIdRef = useRef<string | null>(null);
-  const progressTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
-
-  const clearProgressTimer = () => {
-    if (progressTimerRef.current) {
-      clearInterval(progressTimerRef.current);
-      progressTimerRef.current = null;
-    }
-  };
 
   const reset = () => {
-    clearProgressTimer();
     setIsOpen(false);
     setStep('idle');
     setReceiptImageUri(null);
     setExtractedData(null);
-    setOcrProgress(0);
+    setOcrPhase('reading');
     lastScanIdRef.current = null;
   };
 
@@ -62,13 +65,8 @@ export function useMagicReceipt(
 
     setReceiptImageUri(imageUri);
     setStep('processing');
-    setOcrProgress(18);
+    setOcrPhase('reading');
     lastScanIdRef.current = null;
-
-    clearProgressTimer();
-    progressTimerRef.current = setInterval(() => {
-      setOcrProgress((prev) => (prev < 90 ? prev + 9 : prev));
-    }, 280);
 
     try {
       const imagePayload = await resolveImagePayload(imageUri, providedBase64, mimeCandidate);
@@ -81,9 +79,7 @@ export function useMagicReceipt(
         imagePayload.mimeType
       );
       if (!sizeValidation.valid) {
-        clearProgressTimer();
         setStep('idle');
-        setOcrProgress(0);
         Alert.alert('File Tidak Valid', sizeValidation.error);
         return;
       }
@@ -91,8 +87,6 @@ export function useMagicReceipt(
       // Offline Demo Account fallback if Supabase server is not configured
       if (!isSupabaseConfigured) {
         if (!isRemoteUser) {
-          clearProgressTimer();
-          setOcrProgress(100);
           setExtractedData(extractMockReceipt());
           setStep('review');
           return;
@@ -100,7 +94,10 @@ export function useMagicReceipt(
         throw new Error('Layanan OCR server belum terkonfigurasi.');
       }
 
-      // Run server-side OCR + Cloud Storage upload in parallel for < 3s latency
+      // ponytail: the `receipts` storage bucket does not exist yet, so upload is
+      // best-effort and never blocks or fails the OCR path. Create the bucket when
+      // scan receipts need to be re-openable from history.
+      setOcrPhase('analyzing');
       const [ocrOutcome, uploadOutcome] = await Promise.allSettled([
         processReceiptWithOCR(imagePayload.base64, imagePayload.mimeType),
         isRemoteUser
@@ -108,13 +105,19 @@ export function useMagicReceipt(
           : Promise.resolve(null),
       ]);
 
+      if (uploadOutcome.status === 'rejected') {
+        console.warn('Magic receipt upload skipped:', uploadOutcome.reason?.message);
+      }
       const uploadedFileUrl =
         uploadOutcome.status === 'fulfilled' ? uploadOutcome.value : null;
 
       if (ocrOutcome.status === 'rejected') {
-        const errMsg = ocrOutcome.reason?.message || 'Gagal mengekstrak teks struk dengan AI.';
+        const errMsg =
+          ocrOutcome.reason?.message || 'Gagal mengekstrak teks struk dengan AI.';
+        setStep('idle');
+        // Scan log is best-effort telemetry; it must not replace the real error.
         if (isRemoteUser) {
-          await scanService.createScanLog({
+          void scanService.createScanLog({
             userId: userId as string,
             jenisScan: 'struk',
             fileUrl: uploadedFileUrl,
@@ -122,13 +125,15 @@ export function useMagicReceipt(
             status: 'failed',
           });
         }
-        throw new Error(errMsg);
+        Alert.alert('Pemindaian Struk Gagal', errMsg);
+        return;
       }
 
       const aiResult = ocrOutcome.value;
 
       let scanId: string | null = null;
       if (isRemoteUser) {
+        setOcrPhase('saving');
         scanId = await scanService.createScanLog({
           userId: userId as string,
           jenisScan: 'struk',
@@ -144,8 +149,6 @@ export function useMagicReceipt(
       }
 
       lastScanIdRef.current = scanId;
-      clearProgressTimer();
-      setOcrProgress(100);
       setExtractedData({
         merchant: aiResult.merchant,
         nominal: aiResult.nominal,
@@ -159,9 +162,7 @@ export function useMagicReceipt(
       });
       setStep('review');
     } catch (err: any) {
-      clearProgressTimer();
       setStep('idle');
-      setOcrProgress(0);
       Alert.alert(
         'Pemindaian Struk Gagal',
         err?.message || 'Pastikan koneksi internet aktif dan foto struk terlihat jelas.'
@@ -259,7 +260,7 @@ export function useMagicReceipt(
     const savedTxId = await onTransactionSaved(newTx);
 
     if (scanIdToLink && typeof savedTxId === 'string' && savedTxId.includes('-')) {
-      scanService.linkScanToTransaction(scanIdToLink, savedTxId);
+      void scanService.linkScanToTransaction(scanIdToLink, savedTxId);
     }
 
     Alert.alert(
@@ -275,7 +276,7 @@ export function useMagicReceipt(
     setStep,
     receiptImageUri,
     extractedData,
-    ocrProgress,
+    ocrPhase,
     reset,
     handlePickGallery,
     handleLaunchCamera,
